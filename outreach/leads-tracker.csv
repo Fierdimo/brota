@@ -1,0 +1,11 @@
+nombre_negocio,contacto_persona,ciudad,tipo,prioridad,canal,contacto,dato_especifico,estatus,ultimo_contacto,notas
+[EJEMPLO] Clínica Dental Sonríe,Dra. Ana Rivera,Bogotá,clínica,alta,LinkedIn,linkedin.com/in/anarivera,"3 sedes, invierten en pauta digital",por_contactar,,Ticket alto: buen fit para suscripción
+[EJEMPLO] Contadores del Café,C.P. Luis Mena,Medellín,despacho_mediano,alta,WhatsApp,+57 300 000 0000,"12 empleados, atienden PyMEs",por_contactar,,Mediano: puede sostener mensualidad
+[EJEMPLO] Inmobiliaria Andes,Carlos Ruiz,Cali,inmobiliaria,media,email,contacto@andes.co,"Maneja arriendos y ventas, sin CRM",por_contactar,,Prospecta por portales; segundo canal
+,,,,,,,,por_contactar,,
+,,,,,,,,por_contactar,,
+,,,,,,,,por_contactar,,
+,,,,,,,,por_contactar,,
+,,,,,,,,por_contactar,,
+,,,,,,,,por_contactar,,
+,,,,,,,,por_contactar,,

@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LeadGen Agent — Despachos Contables</title>
+    <style>
+      :root {
+        --bg: #0f1220;
+        --card: #171b2e;
+        --line: #2a3050;
+        --text: #e7e9f3;
+        --muted: #9aa0bd;
+        --accent: #6c8cff;
+        --hot: #ff6b57;
+        --warm: #ffb454;
+        --cold: #63b3ff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        padding: 24px 20px;
+        border-bottom: 1px solid var(--line);
+      }
+      header h1 { margin: 0 0 4px; font-size: 20px; }
+      header p { margin: 0; color: var(--muted); font-size: 13px; }
+      main {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 20px;
+        display: grid;
+        gap: 20px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+      input, textarea {
+        width: 100%;
+        background: #0d1020;
+        border: 1px solid var(--line);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 9px 11px;
+        font-size: 14px;
+        font-family: inherit;
+      }
+      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      button {
+        margin-top: 16px;
+        background: var(--accent);
+        color: #fff;
+        border: 0;
+        border-radius: 8px;
+        padding: 11px 18px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.ghost { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+      button:disabled { opacity: 0.5; cursor: wait; }
+      .btns { display: flex; gap: 10px; flex-wrap: wrap; }
+      .result {
+        border-left: 4px solid var(--line);
+        padding: 14px 16px;
+        border-radius: 8px;
+        background: #0d1020;
+        margin-top: 14px;
+      }
+      .result.caliente { border-color: var(--hot); }
+      .result.tibio { border-color: var(--warm); }
+      .result.frío { border-color: var(--cold); }
+      .badge {
+        display: inline-block;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: #23294a;
+      }
+      .name { font-size: 16px; font-weight: 700; }
+      .meta { color: var(--muted); font-size: 13px; margin: 6px 0; }
+      .email {
+        white-space: pre-wrap;
+        background: #11142a;
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+        padding: 12px;
+        margin-top: 10px;
+        font-size: 13.5px;
+        line-height: 1.5;
+      }
+      .email .subj { font-weight: 700; margin-bottom: 8px; }
+      .tags span {
+        display: inline-block;
+        font-size: 11px;
+        background: #23294a;
+        color: var(--muted);
+        border-radius: 6px;
+        padding: 2px 8px;
+        margin: 2px 4px 0 0;
+      }
+      .hint { color: var(--muted); font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>🤖 LeadGen Agent</h1>
+      <p id="sub">Investiga PyMEs, califica el fit y escribe el email en frío — para despachos contables.</p>
+    </header>
+    <main>
+      <div class="card" id="source-card" style="display:none">
+        <div class="row">
+          <div>
+            <label>Giro a buscar</label>
+            <input id="src-giro" placeholder="restaurantes / clínicas / constructoras" />
+          </div>
+          <div>
+            <label>Ciudad</label>
+            <input id="src-ciudad" placeholder="Bogotá" />
+          </div>
+        </div>
+        <div class="btns">
+          <button id="source-btn">🔎 Generar leads reales</button>
+        </div>
+        <p class="hint" id="src-status"></p>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <div>
+            <label>Nombre del negocio *</label>
+            <input id="nombre" placeholder="Clínica Dental Sonríe" />
+          </div>
+          <div>
+            <label>Giro / industria</label>
+            <input id="industria" placeholder="Consultorio dental" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Empleados</label>
+            <input id="empleados" placeholder="6" />
+          </div>
+          <div>
+            <label>Ciudad</label>
+            <input id="ciudad" placeholder="Ciudad de México" />
+          </div>
+        </div>
+        <label>Sitio web</label>
+        <input id="web" placeholder="sonriedental.mx" />
+        <label>Notas / contexto</label>
+        <textarea id="notas" rows="2" placeholder="Facturan a pacientes y aseguradoras, llevan cuentas en Excel..."></textarea>
+        <div class="btns">
+          <button id="run">Analizar lead</button>
+          <button id="demo" class="ghost">Cargar 5 leads de ejemplo</button>
+        </div>
+        <p class="hint" id="status"></p>
+      </div>
+      <div id="results"></div>
+    </main>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const results = $("results");
+
+      fetch("/api/config").then((r) => r.json()).then((cfg) => {
+        $("sub").textContent = `${cfg.despacho.nombre} · ${cfg.pais.nombre} · modelo ${cfg.model}`;
+        if (cfg.sourcingActivo) {
+          $("source-card").style.display = "";
+          $("src-ciudad").placeholder = cfg.pais.nombre === "México" ? "Ciudad de México" : "Bogotá";
+        }
+      });
+
+      function card(r) {
+        if (r.error) {
+          return `<div class="result"><span class="name">${r.lead?.nombre || "Lead"}</span><div class="meta">❌ ${r.error}</div></div>`;
+        }
+        const tags = r.pain_points.map((p) => `<span>${p}</span>`).join("");
+        return `
+          <div class="result ${r.fit_label}">
+            <div><span class="name">${r.lead.nombre}</span>
+              <span class="badge">fit ${r.fit_score}/100 · ${r.fit_label}</span></div>
+            <div class="meta">${r.reasoning}</div>
+            <div class="tags">${tags}</div>
+            <div class="meta">Canal sugerido: <b>${r.recommended_channel}</b> · Seguimiento en ${r.follow_up_days} días</div>
+            <div class="email"><div class="subj">✉️ ${r.email_subject}</div>${r.email_body.replace(/</g, "&lt;")}</div>
+          </div>`;
+      }
+
+      async function run() {
+        const lead = {
+          nombre: $("nombre").value.trim(),
+          industria: $("industria").value.trim(),
+          empleados: $("empleados").value.trim(),
+          ciudad: $("ciudad").value.trim(),
+          web: $("web").value.trim(),
+          notas: $("notas").value.trim(),
+        };
+        if (!lead.nombre) return ($("status").textContent = "Escribe al menos el nombre del negocio.");
+        setBusy(true, "Analizando lead...");
+        try {
+          const res = await fetch("/api/analyze", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(lead),
+          }).then((r) => r.json());
+          results.innerHTML = card(res) + results.innerHTML;
+          $("status").textContent = "";
+        } catch (e) {
+          $("status").textContent = "Error: " + e.message;
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function demo() {
+        setBusy(true, "Analizando 5 leads de ejemplo...");
+        try {
+          const cfg = await fetch("/api/config").then((r) => r.json());
+          const { results: rs } = await fetch("/api/analyze-batch", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ leads: cfg.sampleLeads }),
+          }).then((r) => r.json());
+          results.innerHTML = rs.map(card).join("");
+          $("status").textContent = "";
+        } catch (e) {
+          $("status").textContent = "Error: " + e.message;
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function source() {
+        const giro = $("src-giro").value.trim();
+        const ciudad = $("src-ciudad").value.trim();
+        if (!giro || !ciudad) return ($("src-status").textContent = "Escribe giro y ciudad.");
+        $("source-btn").disabled = true;
+        $("src-status").textContent = "🔎 Buscando y calificando negocios reales...";
+        try {
+          const { results: rs, error } = await fetch("/api/source-and-analyze", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ giro, ciudad, limit: 10 }),
+          }).then((r) => r.json());
+          if (error) throw new Error(error);
+          results.innerHTML = rs.map(card).join("") + results.innerHTML;
+          $("src-status").textContent = `${rs.length} leads generados. Prioriza los 🔥.`;
+        } catch (e) {
+          $("src-status").textContent = "Error: " + e.message;
+        } finally {
+          $("source-btn").disabled = false;
+        }
+      }
+
+      function setBusy(b, msg = "") {
+        $("run").disabled = b;
+        $("demo").disabled = b;
+        $("status").textContent = msg;
+      }
+
+      $("run").addEventListener("click", run);
+      $("demo").addEventListener("click", demo);
+      $("source-btn").addEventListener("click", source);
+    </script>
+  </body>
+</html>
