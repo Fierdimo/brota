@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { runAgent } from "@/lib/runtime";
-import { getAgentPrompt } from "@/lib/prompts";
 import {
   verifyWhatsAppWebhook,
   parseWhatsAppMessage,
   sendWhatsAppMessage,
-  type WhatsAppIncomingMessage,
 } from "@/lib/channels/whatsapp";
 
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || "growth-plan-verify";
@@ -28,6 +26,14 @@ export async function GET(req: Request) {
 // POST: Mensaje entrante de WhatsApp
 export async function POST(req: Request) {
   try {
+    // Obtener agent_id del query string
+    const { searchParams } = new URL(req.url);
+    const agentId = searchParams.get("agent_id");
+
+    if (!agentId) {
+      return NextResponse.json({ ok: true });
+    }
+
     const body = await req.json();
 
     // WhatsApp envía un ack inmediato
@@ -40,9 +46,23 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // Buscar el agente de soporte activo para este número de WhatsApp
-    const agent = await findAgentForWhatsApp(msg.from);
+    // Obtener credenciales de WhatsApp de .env
+    const phone_number_id = process.env.WHATSAPP_PHONE_NUMBER_ID;
+    const access_token = process.env.WHATSAPP_ACCESS_TOKEN;
+    if (!phone_number_id || !access_token) {
+      console.error("[whatsapp] WHATSAPP_PHONE_NUMBER_ID o WHATSAPP_ACCESS_TOKEN no configurado");
+      return NextResponse.json({ ok: true });
+    }
+
+    // Buscar el agente específico por ID
+    const agent = await getAgentById(agentId);
     if (!agent) {
+      return NextResponse.json({ ok: true });
+    }
+
+    // Verificar que el agente tenga WhatsApp activo
+    const hasChannel = await agentHasChannel(agent.id, "whatsapp");
+    if (!hasChannel) {
       return NextResponse.json({ ok: true });
     }
 
@@ -58,22 +78,11 @@ export async function POST(req: Request) {
     // Guardar mensaje del usuario
     await saveMessage(conversation.id, "user", msg.text || `[${msg.type}]`);
 
-    // Obtener credenciales de WhatsApp del usuario
-    const credentials = await getWhatsAppCredentials(agent.user_id);
-    if (!credentials) {
-      await sendWhatsAppMessage(
-        msg.from,
-        "Lo siento, hay un problema con la configuración. Por favor contactá al administrador.",
-        { phone_number_id: "", access_token: "" }
-      );
-      return NextResponse.json({ ok: true });
-    }
-
-    // Ejecutar agente de soporte
+    // Ejecutar agente
     const result = await runAgent(
       agent.id,
       agent.user_id,
-      "support",
+      agent.type,
       {
         business_name: String(agent.config?.business_name || ""),
         business_type: String(agent.config?.business_type || ""),
@@ -82,14 +91,15 @@ export async function POST(req: Request) {
         business_hours: String(agent.config?.business_hours || ""),
         welcome_message: String(agent.config?.welcome_message || ""),
       },
-      msg.text
+      msg.text,
+      { conversationId: conversation.id }
     );
 
     // Guardar respuesta del asistente
     await saveMessage(conversation.id, "assistant", result.output);
 
     // Enviar respuesta por WhatsApp
-    await sendWhatsAppMessage(msg.from, result.output, credentials);
+    await sendWhatsAppMessage(msg.from, result.output, { phone_number_id, access_token });
 
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -100,25 +110,27 @@ export async function POST(req: Request) {
 
 // ── Helpers ──────────────────────────────────────────────────
 
-async function findAgentForWhatsApp(phoneNumber: string) {
-  // Buscar si hay un agente de soporte activo vinculado a este canal
-  const { data: channels } = await getAdmin()
+async function getAgentById(agentId: string) {
+  const { data } = await getAdmin()
+    .from("agents")
+    .select("id, user_id, type, config, status")
+    .eq("id", agentId)
+    .single();
+
+  if (!data || data.status !== "active") return null;
+  return data;
+}
+
+async function agentHasChannel(agentId: string, channel: string) {
+  const { data } = await getAdmin()
     .from("agent_channels")
-    .select("agent_id, agents(id, user_id, type, config, status)")
-    .eq("channel", "whatsapp")
-    .eq("active", true);
+    .select("id")
+    .eq("agent_id", agentId)
+    .eq("channel", channel)
+    .eq("active", true)
+    .single();
 
-  if (!channels || channels.length === 0) return null;
-
-  // Filtrar agentes de soporte activos
-  for (const ch of channels) {
-    const agents = ch.agents as unknown as { id: string; user_id: string; type: string; config: Record<string, unknown>; status: string }[];
-    if (!Array.isArray(agents) || agents.length === 0) continue;
-    const agent = agents.find((a) => a.type === "support" && a.status === "active");
-    if (agent) return agent;
-  }
-
-  return null;
+  return !!data;
 }
 
 async function getOrCreateConversation(
@@ -127,7 +139,6 @@ async function getOrCreateConversation(
   channel: string,
   channelId: string
 ) {
-  // Buscar conversación existente
   const { data: existing } = await getAdmin()
     .from("conversations")
     .select("id")
@@ -138,7 +149,6 @@ async function getOrCreateConversation(
 
   if (existing) return existing;
 
-  // Crear nueva conversación
   const { data: created } = await getAdmin()
     .from("conversations")
     .insert({
@@ -162,21 +172,8 @@ async function saveMessage(conversationId: string, role: string, content: string
       content,
     });
 
-  // Actualizar updated_at de la conversación
   await getAdmin()
     .from("conversations")
     .update({ updated_at: new Date().toISOString() })
     .eq("id", conversationId);
-}
-
-async function getWhatsAppCredentials(userId: string) {
-  const { data } = await getAdmin()
-    .from("user_integrations")
-    .select("credentials")
-    .eq("user_id", userId)
-    .eq("provider", "whatsapp")
-    .eq("status", "active")
-    .single();
-
-  return data?.credentials as { phone_number_id: string; access_token: string } | null;
 }

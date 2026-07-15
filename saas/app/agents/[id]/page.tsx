@@ -1142,36 +1142,173 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
 // ── Tab: Channels (placeholder for Phase 4) ──────────────────
 
 function ChannelsTab({ agentId }: { agentId: string }) {
+  const [channels, setChannels] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+
+  // Estado del webhook de Telegram
+  const [tgWebhook, setTgWebhook] = useState<{ url: string; pendingUpdateCount: number } | null>(null);
+  const [tgWebhookLoading, setTgWebhookLoading] = useState(false);
+
+  // Cargar canales del agente
+  useEffect(() => {
+    fetch(`/api/agents/${agentId}/channels`)
+      .then(r => r.json())
+      .then(data => setChannels(data.channels || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [agentId]);
+
+  function getChannelActive(channel: string) {
+    return channels.find(c => c.channel === channel)?.active ?? false;
+  }
+
+  // Configurar webhook de Telegram
+  async function configureTelegramWebhook() {
+    setTgWebhookLoading(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/integrations/telegram-webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Error configurando webhook");
+      setMessage(`Webhook configurado: ${data.url}`);
+      // Actualizar info del webhook
+      const infoRes = await fetch("/api/integrations/telegram-webhook");
+      const infoData = await infoRes.json();
+      setTgWebhook(infoData);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Error");
+    }
+    setTgWebhookLoading(false);
+  }
+
+  // Toggle canal
+  async function toggleChannel(channel: string) {
+    const active = getChannelActive(channel);
+    setSaving(channel);
+    setMessage("");
+    try {
+      if (active) {
+        await fetch(`/api/agents/${agentId}/channels?channel=${channel}`, { method: "DELETE" });
+        setChannels(prev => prev.filter(c => c.channel !== channel));
+      } else {
+        const res = await fetch(`/api/agents/${agentId}/channels`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channel, active: true }),
+        });
+        if (!res.ok) throw new Error("Error activando canal");
+        const data = await res.json();
+        setChannels(prev => {
+          const idx = prev.findIndex(c => c.channel === channel);
+          if (idx >= 0) { prev[idx] = data.channel; return [...prev]; }
+          return [...prev, data.channel];
+        });
+        setMessage(`Canal ${channel} activado`);
+      }
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Error");
+    }
+    setSaving(null);
+  }
+
+  if (loading) return <p className="muted">Cargando canales...</p>;
+
+  const channelDefs = [
+    { key: "whatsapp", name: "WhatsApp", icon: "📱", desc: "WhatsApp Business API", hasForm: true },
+    { key: "telegram", name: "Telegram", icon: "✈️", desc: "Telegram Bot API", hasForm: true },
+    { key: "web", name: "Web Chat", icon: "🌐", desc: "Widget para tu sitio web", hasForm: false },
+    { key: "email", name: "Email", icon: "📧", desc: "Respuestas por email", hasForm: false },
+  ];
+
   return (
     <div>
       <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
         Configurá los canales por los que este agente recibe y envía mensajes.
       </p>
+
+      {message && (
+        <div style={{ marginBottom: 12, padding: 10, borderRadius: 6, fontSize: 13,
+          background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c",
+          color: message.includes("Error") ? "#fca5a5" : "#86efac",
+        }}>
+          {message}
+        </div>
+      )}
+
       <div style={{ display: "grid", gap: 12 }}>
-        {[
-          { name: "WhatsApp", icon: "📱", desc: "WhatsApp Business API" },
-          { name: "Telegram", icon: "✈️", desc: "Telegram Bot API" },
-          { name: "Web Chat", icon: "🌐", desc: "Widget para tu sitio web" },
-          { name: "Email", icon: "📧", desc: "Respuestas por email" },
-        ].map((ch) => (
-          <div key={ch.name} style={{
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-            padding: 16, background: "#11142a", borderRadius: 8, border: "1px solid var(--line)",
-          }}>
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-              <span style={{ fontSize: 24 }}>{ch.icon}</span>
-              <div>
-                <div style={{ fontSize: 14, fontWeight: 600 }}>{ch.name}</div>
-                <div style={{ fontSize: 12, color: "var(--muted)" }}>{ch.desc}</div>
+        {channelDefs.map((ch) => {
+          const isActive = getChannelActive(ch.key);
+          const isAvailable = ch.key === "whatsapp" || ch.key === "telegram";
+
+          return (
+            <div key={ch.key} style={{
+              padding: 16, background: "#11142a", borderRadius: 8,
+              border: `1px solid ${isActive ? "#22c55e40" : "var(--line)"}`,
+            }}>
+              {/* Header */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                  <span style={{ fontSize: 24 }}>{ch.icon}</span>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 600 }}>{ch.name}</div>
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>{ch.desc}</div>
+                  </div>
+                </div>
+                {isAvailable ? (
+                  <button
+                    onClick={() => toggleChannel(ch.key)}
+                    disabled={saving === ch.key}
+                    style={{
+                      padding: "6px 16px", borderRadius: 6, fontSize: 12, fontWeight: 600,
+                      background: isActive ? "#22c55e20" : "#1e293b",
+                      color: isActive ? "#22c55e" : "var(--muted)",
+                      border: `1px solid ${isActive ? "#22c55e" : "var(--line)"}`,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {saving === ch.key ? "..." : isActive ? "Activo" : "Inactivo"}
+                  </button>
+                ) : (
+                  <span style={{ fontSize: 11, padding: "2px 8px", background: "#1e3a5f", borderRadius: 4, color: "#60a5fa" }}>
+                    Próximamente
+                  </span>
+                )}
               </div>
+
+              {/* Formulario de credenciales - NO necesario, están en .env */}
+
+              {/* Webhook info */}
+              {isActive && isAvailable && (
+                <div style={{ marginTop: 8, padding: 10, background: "#0a0d18", borderRadius: 6, fontSize: 12 }}>
+                  <div style={{ color: "var(--muted)", marginBottom: 6 }}>
+                    <strong>Webhook URL:</strong> Configurá esta URL en {ch.name === "WhatsApp" ? "Meta Business" : "@BotFather"}:
+                  </div>
+                  <code style={{ display: "block", padding: 8, background: "#11142a", borderRadius: 4, fontSize: 11, color: "#60a5fa", wordBreak: "break-all" }}>
+                    {ch.key === "whatsapp"
+                      ? `${process.env.NEXT_PUBLIC_APP_URL || "https://tu-dominio.com"}/api/webhooks/whatsapp?agent_id=${agentId}`
+                      : `${process.env.NEXT_PUBLIC_APP_URL || "https://tu-dominio.com"}/api/webhooks/telegram?agent_id=${agentId}`}
+                  </code>
+                  {ch.key === "telegram" && (
+                    <button
+                      className="btn"
+                      onClick={configureTelegramWebhook}
+                      disabled={tgWebhookLoading}
+                      style={{ marginTop: 8, fontSize: 11, padding: "4px 10px" }}
+                    >
+                      {tgWebhookLoading ? "Configurando..." : "Configurar webhook automáticamente"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <span style={{ fontSize: 11, padding: "2px 8px", background: "#1e3a5f", borderRadius: 4, color: "#60a5fa" }}>
-                Próximamente
-              </span>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

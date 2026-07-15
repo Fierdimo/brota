@@ -1,5 +1,64 @@
 // ── Enviar mensaje por Telegram Bot API ───────────────────────
 
+export async function setTelegramWebhook(
+  botToken: string,
+  webhookUrl: string
+): Promise<{ success: boolean; error?: string }> {
+  const url = `https://api.telegram.org/bot${botToken}/setWebhook`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      url: webhookUrl,
+      allowed_updates: ["message", "edited_message"],
+      drop_pending_updates: true,
+    }),
+  });
+
+  const data = await res.json();
+
+  if (!data.ok) {
+    return { success: false, error: data.description || "Error setting webhook" };
+  }
+
+  return { success: true };
+}
+
+export async function getTelegramWebhookInfo(
+  botToken: string
+): Promise<{ url: string; hasCustomCertificate: boolean; pendingUpdateCount: number; error?: string }> {
+  const url = `https://api.telegram.org/bot${botToken}/getWebhookInfo`;
+
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (!data.ok) {
+    return { url: "", hasCustomCertificate: false, pendingUpdateCount: 0, error: data.description };
+  }
+
+  return {
+    url: data.result.url || "",
+    hasCustomCertificate: data.result.has_custom_certificate || false,
+    pendingUpdateCount: data.result.pending_update_count || 0,
+  };
+}
+
+export async function deleteTelegramWebhook(
+  botToken: string
+): Promise<{ success: boolean; error?: string }> {
+  const url = `https://api.telegram.org/bot${botToken}/deleteWebhook`;
+
+  const res = await fetch(url);
+  const data = await res.json();
+
+  if (!data.ok) {
+    return { success: false, error: data.description || "Error deleting webhook" };
+  }
+
+  return { success: true };
+}
+
 export async function sendTelegramMessage(
   chatId: string,
   message: string,

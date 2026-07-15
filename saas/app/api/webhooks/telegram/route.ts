@@ -2,15 +2,21 @@ import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { runAgent } from "@/lib/runtime";
 import {
-  verifyTelegramWebhook,
   parseTelegramMessage,
   sendTelegramMessage,
-  type TelegramIncomingMessage,
 } from "@/lib/channels/telegram";
 
 // POST: Mensaje entrante de Telegram
 export async function POST(req: Request) {
   try {
+    // Obtener agent_id del query string
+    const { searchParams } = new URL(req.url);
+    const agentId = searchParams.get("agent_id");
+
+    if (!agentId) {
+      return NextResponse.json({ ok: true });
+    }
+
     const body = await req.json();
 
     const msg = parseTelegramMessage(body);
@@ -18,20 +24,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // Ignorar mensajes de grupo (por ahora solo DMs)
+    // Ignorar mensajes de grupo
     if (msg.chatId.startsWith("-")) {
       return NextResponse.json({ ok: true });
     }
 
-    // Buscar el agente de soporte activo para este chat de Telegram
-    const agent = await findAgentForTelegram(msg.chatId);
+    // Obtener bot token de .env
+    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    if (!botToken) {
+      console.error("[telegram] TELEGRAM_BOT_TOKEN no configurado");
+      return NextResponse.json({ ok: true });
+    }
+
+    // Buscar el agente específico por ID
+    const agent = await getAgentById(agentId);
     if (!agent) {
       return NextResponse.json({ ok: true });
     }
 
-    // Obtener bot token del usuario
-    const botToken = await getTelegramBotToken(agent.user_id);
-    if (!botToken) {
+    // Verificar que el agente tenga Telegram activo
+    const hasChannel = await agentHasChannel(agent.id, "telegram");
+    if (!hasChannel) {
       return NextResponse.json({ ok: true });
     }
 
@@ -47,11 +60,11 @@ export async function POST(req: Request) {
     // Guardar mensaje del usuario
     await saveMessage(conversation.id, "user", msg.text || `[${msg.type}]`);
 
-    // Ejecutar agente de soporte
+    // Ejecutar agente
     const result = await runAgent(
       agent.id,
       agent.user_id,
-      "support",
+      agent.type,
       {
         business_name: String(agent.config?.business_name || ""),
         business_type: String(agent.config?.business_type || ""),
@@ -60,7 +73,8 @@ export async function POST(req: Request) {
         business_hours: String(agent.config?.business_hours || ""),
         welcome_message: String(agent.config?.welcome_message || ""),
       },
-      msg.text
+      msg.text,
+      { conversationId: conversation.id }
     );
 
     // Guardar respuesta del asistente
@@ -78,37 +92,27 @@ export async function POST(req: Request) {
 
 // ── Helpers ──────────────────────────────────────────────────
 
-async function findAgentForTelegram(chatId: string) {
-  // Buscar si hay un agente de soporte activo vinculado a Telegram
-  const { data: channels } = await getAdmin()
-    .from("agent_channels")
-    .select("agent_id, agents(id, user_id, type, config, status)")
-    .eq("channel", "telegram")
-    .eq("active", true);
-
-  if (!channels || channels.length === 0) return null;
-
-  // Filtrar agentes de soporte activos
-  for (const ch of channels) {
-    const agents = ch.agents as unknown as { id: string; user_id: string; type: string; config: Record<string, unknown>; status: string }[];
-    if (!Array.isArray(agents) || agents.length === 0) continue;
-    const agent = agents.find((a) => a.type === "support" && a.status === "active");
-    if (agent) return agent;
-  }
-
-  return null;
-}
-
-async function getTelegramBotToken(userId: string) {
+async function getAgentById(agentId: string) {
   const { data } = await getAdmin()
-    .from("user_integrations")
-    .select("credentials")
-    .eq("user_id", userId)
-    .eq("provider", "telegram")
-    .eq("status", "active")
+    .from("agents")
+    .select("id, user_id, type, config, status")
+    .eq("id", agentId)
     .single();
 
-  return (data?.credentials as { bot_token: string })?.bot_token || null;
+  if (!data || data.status !== "active") return null;
+  return data;
+}
+
+async function agentHasChannel(agentId: string, channel: string) {
+  const { data } = await getAdmin()
+    .from("agent_channels")
+    .select("id")
+    .eq("agent_id", agentId)
+    .eq("channel", channel)
+    .eq("active", true)
+    .single();
+
+  return !!data;
 }
 
 async function getOrCreateConversation(
