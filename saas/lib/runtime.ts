@@ -278,6 +278,7 @@ export async function runAgent(
                 userId,
                 customerMessage: userMessage,
                 agentResponse: response.text,
+                ticketType,
                 conversationHistory: conversationHistory.length > 0 ? conversationHistory : undefined,
               });
               await notifyOwnerOfTicket(ticket);

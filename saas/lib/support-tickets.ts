@@ -8,6 +8,7 @@ export type SupportTicket = {
   customer_contact: string | null;
   customer_message: string;
   agent_summary: string | null;
+  ticket_type: TicketType | null;
   conversation_history: Array<{ role: "user" | "assistant"; content: string }> | null;
   status: "pending" | "contacted" | "closed";
   notified_at: string | null;
@@ -97,19 +98,38 @@ export function detectTicketIntent(userMessage: string): boolean {
 
 // ── Extraer tipo de ticket del mensaje ───────────────────────
 
-export type TicketType = "complaint" | "help_request" | "bug_report" | "other";
+export type TicketType = "complaint" | "technical_support" | "information" | "special_request" | "urgency" | "feedback" | "other";
 
 export function classifyTicketIntent(userMessage: string): TicketType {
   const lower = userMessage.toLowerCase();
 
-  if (/queja|reclamo|denuncia|satisfecho|gusta|mal\s+servicio|pésimo|terrible|horrible|estafa|robo/i.test(lower)) {
+  // Urgencia (primero porque puede superponerse con otros)
+  if (/urgente|urgencia|ya|rápido|esperando|hace\s+horas|inmediato|emergencia/i.test(lower)) {
+    return "urgency";
+  }
+  // Queja/reclamo
+  if (/queja|reclamo|denuncia|satisfecho|gusta|mal\s+servicio|pésimo|terrible|horrible|estafa|robo|malo|muy\s+mal/i.test(lower)) {
     return "complaint";
   }
-  if (/no\s+funciona|roto|no\s+me\s+deja|error|falla|bug/i.test(lower)) {
-    return "bug_report";
+  // Soporte técnico
+  if (/no\s+funciona|roto|no\s+me\s+deja|error|falla|bug|técnic|app\s+no|sistema\s+no|no\s+carga|no\s+abre|lento/i.test(lower)) {
+    return "technical_support";
   }
-  if (/hablar\s+con|humano|ayuda\s+humana|soporte|atención|servicio/i.test(lower)) {
-    return "help_request";
+  // Feedback/sugerencia
+  if (/sugerencia|sugerir|deberían|deberia|mejora|opinion|opinión|feedback|qué\s+opinas|recomendaci/i.test(lower)) {
+    return "feedback";
+  }
+  // Solicitud especial
+  if (/factura|cambio|modific|cancelar|suspender|reembolso|devoluci|cuenta|datos|información\s+personal/i.test(lower)) {
+    return "special_request";
+  }
+  // Información
+  if (/información|info|pregunta|consulta|horario|dirección|teléfono|precio|costo|disponib/i.test(lower)) {
+    return "information";
+  }
+  // Pedir humano (default a other)
+  if (/hablar\s+con|humano|ayuda\s+humana|soporte|atención|servicio|ticket/i.test(lower)) {
+    return "other";
   }
   return "other";
 }
@@ -122,14 +142,28 @@ export function generateTicketConfirmation(
 ): string {
   const typeLabels: Record<TicketType, string> = {
     complaint: "queja/reclamo",
-    help_request: "solicitud de ayuda",
-    bug_report: "reporte de problema",
+    technical_support: "problema técnico",
+    information: "solicitud de información",
+    special_request: "solicitud especial",
+    urgency: "caso urgente",
+    feedback: "sugerencia/feedback",
     other: "solicitud",
   };
 
-  const label = typeLabels[ticketType];
+  const confirmations: Record<TicketType, string> = {
+    complaint: "Hemos registrado tu queja correctamente. Nuestro equipo la revisará y se pondrá en contacto contigo pronto.",
+    technical_support: "Hemos registrado tu reporte técnico. Nuestro equipo de soporte técnico se pondrá en contacto contigo para ayudarte.",
+    information: "Hemos registrado tu solicitud de información. Nuestro equipo te proporcionará la información que necesitas.",
+    special_request: "Hemos registrado tu solicitud especial. Nuestro equipo la revisará y te contactará para confirmar los detalles.",
+    urgency: "Hemos registrado tu caso como URGENTE. Nuestro equipo te contactará a la brevedad posible.",
+    feedback: "¡Gracias por tu feedback! Hemos registrado tu sugerencia y la consideraremos para mejorar nuestro servicio.",
+    other: "Hemos registrado tu solicitud correctamente. Nuestro equipo se pondrá en contacto contigo pronto.",
+  };
 
-  return `Hemos registrado tu ${label} correctamente. Nuestro equipo se pondrá en contacto contigo pronto para ayudarte. 
+  const label = typeLabels[ticketType];
+  const confirmation = confirmations[ticketType];
+
+  return `${confirmation}
 
 Mientras tanto, ¿hay algo más en lo que pueda asistirte?`;
 }
@@ -143,9 +177,10 @@ export async function createEscalationTicket(params: {
   agentResponse: string;
   customerName?: string;
   customerContact?: string;
+  ticketType?: TicketType;
   conversationHistory?: Array<{ role: "user" | "assistant"; content: string }>;
 }): Promise<SupportTicket> {
-  const { agentId, userId, customerMessage, agentResponse, customerName, customerContact, conversationHistory } = params;
+  const { agentId, userId, customerMessage, agentResponse, customerName, customerContact, ticketType, conversationHistory } = params;
 
   // Generar resumen del problema con más contexto
   const historyContext = conversationHistory && conversationHistory.length > 0
@@ -162,6 +197,7 @@ export async function createEscalationTicket(params: {
       customer_contact: customerContact || null,
       customer_message: customerMessage,
       agent_summary: summary,
+      ticket_type: ticketType || "other",
       conversation_history: conversationHistory || [],
       status: "pending",
     })

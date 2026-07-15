@@ -746,6 +746,7 @@ function TicketsTab({ agentId }: { agentId: string }) {
     customer_name: string | null;
     customer_message: string;
     agent_summary: string | null;
+    ticket_type: string | null;
     conversation_history: Array<{ role: "user" | "assistant"; content: string }> | null;
     status: "pending" | "contacted" | "closed";
     notes: string | null;
@@ -781,6 +782,16 @@ function TicketsTab({ agentId }: { agentId: string }) {
     pending: { label: "Pendiente", color: "#f59e0b", bg: "#f59e0b20" },
     contacted: { label: "Contactado", color: "#3b82f6", bg: "#3b82f620" },
     closed: { label: "Cerrado", color: "#22c55e", bg: "#22c55e20" },
+  };
+
+  const TYPE_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
+    complaint: { label: "Queja", color: "#ef4444", bg: "#ef444420" },
+    technical_support: { label: "Soporte Técnico", color: "#f97316", bg: "#f9731620" },
+    information: { label: "Información", color: "#3b82f6", bg: "#3b82f620" },
+    special_request: { label: "Solicitud Especial", color: "#8b5cf6", bg: "#8b5cf620" },
+    urgency: { label: "Urgencia", color: "#dc2626", bg: "#dc262620" },
+    feedback: { label: "Feedback", color: "#22c55e", bg: "#22c55e20" },
+    other: { label: "Otro", color: "#6b7280", bg: "#6b728020" },
   };
 
   if (loading) return <p className="muted">Cargando tickets...</p>;
@@ -829,13 +840,24 @@ function TicketsTab({ agentId }: { agentId: string }) {
                     {new Date(ticket.created_at).toLocaleString("es-CO")}
                   </div>
                 </div>
-                <span style={{
-                  fontSize: 11, padding: "2px 8px", borderRadius: 4,
-                  background: STATUS_CONFIG[ticket.status].bg,
-                  color: STATUS_CONFIG[ticket.status].color,
-                }}>
-                  {STATUS_CONFIG[ticket.status].label}
-                </span>
+                <div style={{ display: "flex", gap: 4 }}>
+                  {ticket.ticket_type && TYPE_CONFIG[ticket.ticket_type] && (
+                    <span style={{
+                      fontSize: 11, padding: "2px 8px", borderRadius: 4,
+                      background: TYPE_CONFIG[ticket.ticket_type].bg,
+                      color: TYPE_CONFIG[ticket.ticket_type].color,
+                    }}>
+                      {TYPE_CONFIG[ticket.ticket_type].label}
+                    </span>
+                  )}
+                  <span style={{
+                    fontSize: 11, padding: "2px 8px", borderRadius: 4,
+                    background: STATUS_CONFIG[ticket.status].bg,
+                    color: STATUS_CONFIG[ticket.status].color,
+                  }}>
+                    {STATUS_CONFIG[ticket.status].label}
+                  </span>
+                </div>
               </div>
 
               <div style={{ fontSize: 13, marginBottom: 8, lineHeight: 1.5 }}>
