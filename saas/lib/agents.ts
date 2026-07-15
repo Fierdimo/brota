@@ -185,10 +185,16 @@ export async function getAgentStats(userId: string): Promise<AgentStats> {
 }
 
 export async function incrementAgentUsage(agentId: string): Promise<void> {
+  const { data } = await getAdmin()
+    .from("agents")
+    .select("usage_count")
+    .eq("id", agentId)
+    .single();
+
   await getAdmin()
     .from("agents")
     .update({
-      usage_count: getAdmin().raw("usage_count + 1"),
+      usage_count: (data?.usage_count || 0) + 1,
       updated_at: new Date().toISOString(),
     })
     .eq("id", agentId);
