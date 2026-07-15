@@ -34,36 +34,36 @@ Cada agente tiene tiers de capacidad según la necesidad del cliente.
 ### Support Agent — Chatbot 24/7
 | Tier | Precio | Capacidad |
 |------|--------|-----------|
-| Básico | $1,000/mes | 5,000 chats/mes |
-| Pro | $2,000/mes | 15,000 chats/mes |
+| Básico | $500/mes | 5,000 chats/mes |
+| Pro | $1,000/mes | 15,000 chats/mes |
 | Enterprise | Custom | Ilimitado |
 
 ### Content Agent — Redes, blog, SEO
 | Tier | Precio | Capacidad |
 |------|--------|-----------|
-| Básico | $800/mes | 30 posts/mes |
-| Pro | $1,500/mes | 90 posts/mes |
+| Básico | $400/mes | 30 posts/mes |
+| Pro | $800/mes | 90 posts/mes |
 | Enterprise | Custom | Ilimitado |
 
 ### Research Agent — Investigación de mercado
 | Tier | Precio | Capacidad |
 |------|--------|-----------|
-| Básico | $2,000/entrega | 1 informe completo |
-| Pro | $5,000/3 entregas | 3 informes (ahorro 17%) |
+| Básico | $1,000/entrega | 1 informe completo |
+| Pro | $2,500/3 entregas | 3 informes (ahorro 17%) |
 | Enterprise | Custom | Suscripción mensual |
 
 ### Invoice & Pay Agent — Facturación y cobros
 | Tier | Precio | Capacidad |
 |------|--------|-----------|
-| Básico | $1,200/mes | 500 facturas/mes |
-| Pro | $2,400/mes | 2,000 facturas/mes |
+| Básico | $600/mes | 500 facturas/mes |
+| Pro | $1,200/mes | 2,000 facturas/mes |
 | Enterprise | Custom | Ilimitado |
 
 ### Paquete Nicho — Combos por industria
 | Tier | Precio | Capacidad |
 |------|--------|-----------|
-| Básico | $1,800/mes | 2 agentes a elección |
-| Pro | $3,500/mes | 4 agentes + dashboard |
+| Básico | $900/mes | 2 agentes a elección |
+| Pro | $1,800/mes | 4 agentes + dashboard |
 | Enterprise | Custom | Todos los agentes + fullstack |
 
 ## Builds a la medida (empresas grandes)

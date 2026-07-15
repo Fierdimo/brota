@@ -10,11 +10,11 @@ Vender agentes IA verticales (especializados por nicho) + servicios fullstack. T
 ## Productos Clave
 | Producto | Precio |
 |----------|--------|
-| Support Agent | Básico $1,000/mes (5k chats) · Pro $2,000/mes (15k chats) |
-| Content Agent | Básico $800/mes (30 posts) · Pro $1,500/mes (90 posts) |
-| Research Agent | Básico $2,000/entrega · Pro $5,000/3 entregas |
-| Invoice/Pay Agent | Básico $1,200/mes (500 facturas) · Pro $2,400/mes (2k facturas) |
-| Paquete nicho | Básico $1,800/mes (2 agentes) · Pro $3,500/mes (4 agentes) |
+| Support Agent | Básico $500/mes (5k chats) · Pro $1,000/mes (15k chats) |
+| Content Agent | Básico $400/mes (30 posts) · Pro $800/mes (90 posts) |
+| Research Agent | Básico $1,000/entrega · Pro $2,500/3 entregas |
+| Invoice/Pay Agent | Básico $600/mes (500 facturas) · Pro $1,200/mes (2k facturas) |
+| Paquete nicho | Básico $900/mes (2 agentes) · Pro $1,800/mes (4 agentes) |
 
 ## Pricing
 - Starter: $499/mes (1 agente, 1,000 mensajes outreach)
