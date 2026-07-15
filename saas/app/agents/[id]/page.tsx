@@ -1170,6 +1170,9 @@ function ChannelsTab({ agentId }: { agentId: string }) {
       for (const int of intData.integrations || []) {
         if (int.provider === "telegram") {
           setTgToken(int.config?.bot_token || "");
+        } else if (int.provider === "whatsapp") {
+          setWaPhone(int.config?.phone_number_id || "");
+          setWaToken(int.config?.access_token || "");
         }
       }
     }).catch(() => {}).finally(() => setLoading(false));
@@ -1204,6 +1207,33 @@ function ChannelsTab({ agentId }: { agentId: string }) {
         return [...prev, data.integration];
       });
       setMessage("Credenciales de Telegram guardadas");
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Error");
+    }
+    setSaving(null);
+  }
+
+  // Guardar credenciales de WhatsApp
+  async function saveWhatsApp() {
+    setSaving("whatsapp");
+    setMessage("");
+    try {
+      const res = await fetch("/api/integrations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "whatsapp",
+          credentials: { phone_number_id: waPhone, access_token: waToken },
+        }),
+      });
+      if (!res.ok) throw new Error("Error guardando credenciales");
+      const data = await res.json();
+      setIntegrations(prev => {
+        const idx = prev.findIndex(i => i.provider === "whatsapp");
+        if (idx >= 0) { prev[idx] = data.integration; return [...prev]; }
+        return [...prev, data.integration];
+      });
+      setMessage("Credenciales de WhatsApp guardadas");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Error");
     }
@@ -1361,6 +1391,33 @@ function ChannelsTab({ agentId }: { agentId: string }) {
                     style={{ fontSize: 12, padding: "6px 12px" }}
                   >
                     {saving === "telegram" ? "Guardando..." : "Guardar credenciales"}
+                  </button>
+                </div>
+              )}
+
+              {ch.key === "whatsapp" && isAvailable && (
+                <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
+                  <input
+                    type="text"
+                    placeholder="Phone Number ID (de Meta Business)"
+                    value={waPhone}
+                    onChange={(e) => setWaPhone(e.target.value)}
+                    style={INPUT_STYLE}
+                  />
+                  <input
+                    type="password"
+                    placeholder="Access Token (de Meta Business)"
+                    value={waToken}
+                    onChange={(e) => setWaToken(e.target.value)}
+                    style={INPUT_STYLE}
+                  />
+                  <button
+                    className="btn"
+                    onClick={saveWhatsApp}
+                    disabled={saving === "whatsapp" || !waPhone || !waToken}
+                    style={{ fontSize: 12, padding: "6px 12px" }}
+                  >
+                    {saving === "whatsapp" ? "Guardando..." : "Guardar credenciales"}
                   </button>
                 </div>
               )}
