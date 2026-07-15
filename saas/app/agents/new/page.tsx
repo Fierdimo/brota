@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 type AgentType = "leadgen" | "support" | "content" | "research" | "invoice";
@@ -38,6 +38,23 @@ const AGENT_OPTIONS: Record<AgentType, { name: string; icon: string; description
   },
 };
 
+// Mapa agente → addon requerido (null = requiere plan base)
+const AGENT_ADDON_MAP: Record<AgentType, string | null> = {
+  leadgen: null,
+  support: "support",
+  content: "content",
+  research: "research",
+  invoice: "invoice",
+};
+
+type Subscription = {
+  id: string;
+  type: string;
+  plan: string;
+  status: string;
+  current_period_end: string | null;
+};
+
 export default function NewAgentPage() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -46,6 +63,48 @@ export default function NewAgentPage() {
   const [config, setConfig] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [loadingSubs, setLoadingSubs] = useState(true);
+
+  useEffect(() => {
+    fetch("/api/subscriptions")
+      .then((r) => r.json())
+      .then((data) => {
+        setSubscriptions(data.subscriptions || []);
+        setLoadingSubs(false);
+      });
+  }, []);
+
+  const isDev = process.env.NODE_ENV !== "production";
+
+  function hasAccessToType(type: AgentType): boolean {
+    const requiredAddon = AGENT_ADDON_MAP[type];
+    return subscriptions.some((s) => {
+      const isActive =
+        s.status === "active" ||
+        s.status === "trialing" ||
+        (isDev && s.status === "past_due") ||
+        (s.status === "past_due" &&
+          s.current_period_end &&
+          new Date(s.current_period_end) > new Date());
+      if (!isActive) return false;
+      if (requiredAddon === null && s.type === "base") return true;
+      if (requiredAddon !== null && s.type === "addon" && s.plan === requiredAddon) return true;
+      return false;
+    });
+  }
+
+  function getMissingPlanLabel(type: AgentType): string {
+    const requiredAddon = AGENT_ADDON_MAP[type];
+    if (requiredAddon === null) return "Requiere plan base (Starter, Growth o Enterprise)";
+    const addonNames: Record<string, string> = {
+      support: "Soporte",
+      content: "Contenido",
+      research: "Research",
+      invoice: "Invoice & Pay",
+    };
+    return `Requiere addon: ${addonNames[requiredAddon]}`;
+  }
 
   async function handleCreate() {
     if (!selectedType || !name) {
@@ -77,9 +136,29 @@ export default function NewAgentPage() {
     router.push(`/agents/${data.agent.id}`);
   }
 
+  if (loadingSubs) {
+    return <div className="wrap" style={{ maxWidth: 600, margin: "0 auto" }}><p className="muted">Cargando...</p></div>;
+  }
+
   return (
     <div className="wrap" style={{ maxWidth: 600, margin: "0 auto" }}>
       <h1 style={{ marginBottom: 24 }}>Crear nuevo agente</h1>
+
+      {/* Warning sin suscripción */}
+      {!hasAccessToType("leadgen") && (
+        <div style={{
+          padding: "12px 16px", marginBottom: 20, borderRadius: 8,
+          background: "#1e3a5f", border: "1px solid #2563eb",
+        }}>
+          <div style={{ fontSize: 13, color: "#93c5fd" }}>
+            <strong style={{ color: "#60a5fa" }}>Sin suscripción activa.</strong>{" "}
+            Algunos tipos de agente requieren un plan o addon específico.
+          </div>
+          <a href="/planes" style={{ color: "#60a5fa", textDecoration: "none", fontWeight: 600, fontSize: 13 }}>
+            Ver planes →
+          </a>
+        </div>
+      )}
 
       {/* Progress */}
       <div style={{ display: "flex", gap: 8, marginBottom: 32 }}>
@@ -104,27 +183,30 @@ export default function NewAgentPage() {
             {(Object.keys(AGENT_OPTIONS) as AgentType[]).map((type) => {
               const opt = AGENT_OPTIONS[type];
               const isSelected = selectedType === type;
+              const hasAccess = hasAccessToType(type);
               return (
                 <button
                   key={type}
-                  onClick={() => setSelectedType(type)}
+                  onClick={() => hasAccess && setSelectedType(type)}
+                  disabled={!hasAccess}
                   style={{
                     display: "flex",
                     gap: 16,
                     alignItems: "flex-start",
                     padding: 16,
                     background: isSelected ? "#1e3a5f" : "#11142a",
-                    border: `2px solid ${isSelected ? "#3b82f6" : "transparent"}`,
+                    border: `2px solid ${isSelected ? "#3b82f6" : hasAccess ? "transparent" : "#374151"}`,
                     borderRadius: 8,
-                    cursor: "pointer",
+                    cursor: hasAccess ? "pointer" : "not-allowed",
                     textAlign: "left",
                     width: "100%",
                     fontFamily: "inherit",
                     color: "var(--text)",
+                    opacity: hasAccess ? 1 : 0.5,
                   }}
                 >
                   <span style={{ fontSize: 32 }}>{opt.icon}</span>
-                  <div>
+                  <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 600, fontSize: 16 }}>{opt.name}</div>
                     <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{opt.description}</div>
                     <ul style={{ margin: "8px 0 0 0", padding: "0 0 0 16px", fontSize: 12, color: "var(--muted)" }}>
@@ -132,6 +214,15 @@ export default function NewAgentPage() {
                         <li key={f}>{f}</li>
                       ))}
                     </ul>
+                    {!hasAccess && (
+                      <div style={{
+                        marginTop: 8, padding: "4px 8px", borderRadius: 4,
+                        background: "#78350f", color: "#fbbf24", fontSize: 11,
+                        display: "inline-block",
+                      }}>
+                        🔒 {getMissingPlanLabel(type)}
+                      </div>
+                    )}
                   </div>
                 </button>
               );

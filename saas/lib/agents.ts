@@ -193,3 +193,96 @@ export async function incrementAgentUsage(agentId: string): Promise<void> {
     })
     .eq("id", agentId);
 }
+
+// ── Desactivación / reactivación por suscripción ────────────────
+
+// Mapeo addon plan → tipo de agente
+const ADDON_TO_AGENT_TYPE: Record<string, AgentType> = {
+  support: "support",
+  content: "content",
+  research: "research",
+  invoice: "invoice",
+};
+
+// Desactivar agentes cuando una suscripción se cancela (efectivamente).
+// Si se cancela el plan base → desactivar leadgen.
+// Si se cancela un addon → desactivar agentes de ese tipo.
+// Solo desactiva agentes que estén active.
+export async function deactivateAgentsForSubscription(
+  userId: string,
+  subType: "base" | "addon",
+  subPlan: string
+): Promise<number> {
+  let targetTypes: AgentType[];
+
+  if (subType === "base") {
+    // Plan base controla leadgen
+    targetTypes = ["leadgen"];
+  } else {
+    // addon controla su tipo de agente
+    const agentType = ADDON_TO_AGENT_TYPE[subPlan];
+    targetTypes = agentType ? [agentType] : [];
+  }
+
+  if (targetTypes.length === 0) return 0;
+
+  // Solo desactivar agentes activos de esos tipos
+  const { data } = await getAdmin()
+    .from("agents")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .in("type", targetTypes);
+
+  if (!data || data.length === 0) return 0;
+
+  const ids = data.map((a) => a.id);
+
+  await getAdmin()
+    .from("agents")
+    .update({ status: "inactive", updated_at: new Date().toISOString() })
+    .in("id", ids);
+
+  console.log(`[agents] Deactivated ${ids.length} agents for user=${userId} sub=${subType}:${subPlan}`);
+  return ids.length;
+}
+
+// Reactivar agentes cuando una suscripción se activa (renueva o se crea nueva).
+// Si se activa un plan base → reactivar leadgen (los que estaban inactivos).
+// Si se activa un addon → reactivar agentes de ese tipo.
+export async function reactivateAgentsForSubscription(
+  userId: string,
+  subType: "base" | "addon",
+  subPlan: string
+): Promise<number> {
+  let targetTypes: AgentType[];
+
+  if (subType === "base") {
+    targetTypes = ["leadgen"];
+  } else {
+    const agentType = ADDON_TO_AGENT_TYPE[subPlan];
+    targetTypes = agentType ? [agentType] : [];
+  }
+
+  if (targetTypes.length === 0) return 0;
+
+  // Reactivar agentes inactivos de esos tipos (no los pausados)
+  const { data } = await getAdmin()
+    .from("agents")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("status", "inactive")
+    .in("type", targetTypes);
+
+  if (!data || data.length === 0) return 0;
+
+  const ids = data.map((a) => a.id);
+
+  await getAdmin()
+    .from("agents")
+    .update({ status: "active", updated_at: new Date().toISOString() })
+    .in("id", ids);
+
+  console.log(`[agents] Reactivated ${ids.length} agents for user=${userId} sub=${subType}:${subPlan}`);
+  return ids.length;
+}

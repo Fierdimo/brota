@@ -4,3 +4,4 @@ node_modules/
 .env.local
 *.log
 next-env.d.ts
+.venv/

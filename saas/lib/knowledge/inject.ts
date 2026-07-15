@@ -1,20 +1,24 @@
-import { createClient } from "@/lib/supabase/server";
+import { getAdmin } from "@/lib/admin";
 import type { OkfDocument, OkfEntry } from "./types";
 import { okfToContext, mergeOkfDocuments } from "./okf";
 
 export async function buildKnowledgeContext(
   userId: string,
-  areaId?: string,
+  opts?: { areaId?: string; agentId?: string },
 ): Promise<string> {
-  const supabase = await createClient();
-  let query = supabase
+  let query = getAdmin()
     .from("knowledge_docs")
     .select("okf_content")
     .eq("user_id", userId)
     .eq("ocr_status", "done")
     .not("okf_content", "is", null);
 
-  if (areaId) query = query.eq("area_id", areaId);
+  if (opts?.agentId) {
+    // Solo docs ASOCIADOS a este agente específico
+    query = query.eq("agent_id", opts.agentId);
+  } else if (opts?.areaId) {
+    query = query.eq("area_id", opts.areaId);
+  }
 
   const { data } = await query;
   if (!data || data.length === 0) return "";

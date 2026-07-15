@@ -23,6 +23,15 @@ type AgentStats = {
   by_type: Record<AgentType, number>;
 };
 
+type Subscription = {
+  id: string;
+  type: string;
+  plan: string;
+  status: string;
+  cancel_at_period_end: boolean;
+  current_period_end: string | null;
+};
+
 const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string; description: string }> = {
   leadgen: { name: "LeadGen", icon: "🎯", description: "Captación automatizada de clientes" },
   support: { name: "Soporte", icon: "💬", description: "Atención al cliente por WhatsApp y web" },
@@ -46,22 +55,60 @@ const STATUS_COLORS: Record<AgentStatus, string> = {
 export default function AgentsPage() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [stats, setStats] = useState<AgentStats | null>(null);
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [filter, setFilter] = useState<AgentType | "">("");
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
-    const res = await fetch("/api/agents");
-    const data = await res.json();
-    setAgents(data.agents || []);
-    setStats(data.stats || null);
+    const [agentsRes, subsRes] = await Promise.all([
+      fetch("/api/agents"),
+      fetch("/api/subscriptions"),
+    ]);
+    const agentsData = await agentsRes.json();
+    const subsData = await subsRes.json();
+    setAgents(agentsData.agents || []);
+    setStats(agentsData.stats || null);
+    setSubscriptions(subsData.subscriptions || []);
     setLoading(false);
   }
 
   useEffect(() => {
     load();
   }, []);
+
+  const isDev = process.env.NODE_ENV !== "production";
+
+  const isSubscriptionActive = (agentType: string) =>
+    subscriptions.some((s) => {
+      const isActive =
+        s.status === "active" ||
+        s.status === "trialing" ||
+        (isDev && s.status === "past_due") ||
+        (s.status === "past_due" &&
+          s.current_period_end &&
+          new Date(s.current_period_end) > new Date());
+      if (!isActive) return false;
+      if (s.type === "base" && agentType === "leadgen") return true;
+      if (s.type === "addon" && s.plan === agentType) return true;
+      return false;
+    });
+
+  const hasAnyActiveSub = subscriptions.some(
+    (s) =>
+      s.status === "active" ||
+      s.status === "trialing" ||
+      (isDev && s.status === "past_due") ||
+      (s.status === "past_due" &&
+        s.current_period_end &&
+        new Date(s.current_period_end) > new Date())
+  );
+
+  // Agentes por tipo y si están activos
+  const agentsByType = (type: AgentType) => agents.filter((a) => a.type === type);
+  const activeByType = (type: AgentType) => agentsByType(type).filter((a) => a.status === "active");
+  const inactiveByType = (type: AgentType) => agentsByType(type).filter((a) => a.status !== "active");
 
   async function handleToggle(agentId: string) {
     setToggling(agentId);
@@ -84,10 +131,33 @@ export default function AgentsPage() {
     <div className="wrap">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
         <h1>Mis Agentes</h1>
-        <a href="/agents/new" className="btn" style={{ textDecoration: "none" }}>
-          + Crear agente
-        </a>
+        {hasAnyActiveSub ? (
+          <a href="/agents/new" className="btn" style={{ textDecoration: "none" }}>
+            + Crear agente
+          </a>
+        ) : (
+          <a href="/planes" className="btn" style={{ textDecoration: "none" }}>
+            Elegir plan
+          </a>
+        )}
       </div>
+
+      {/* Warning sin suscripción */}
+      {!hasAnyActiveSub && !loading && (
+        <div style={{
+          padding: "12px 16px", marginBottom: 20, borderRadius: 8,
+          background: "#1e3a5f", border: "1px solid #2563eb",
+          display: "flex", justifyContent: "space-between", alignItems: "center",
+        }}>
+          <div style={{ fontSize: 13, color: "#93c5fd" }}>
+            <strong style={{ color: "#60a5fa" }}>Sin suscripción activa.</strong>{" "}
+            Necesitás un plan o addon para crear y activar agentes.
+          </div>
+          <a href="/planes" style={{ color: "#60a5fa", textDecoration: "none", fontWeight: 600, fontSize: 13, whiteSpace: "nowrap" }}>
+            Ver planes →
+          </a>
+        </div>
+      )}
 
       {/* Stats resumen */}
       {stats && (
@@ -171,23 +241,39 @@ export default function AgentsPage() {
                       <div className="muted" style={{ fontSize: 13 }}>{info.name}</div>
                     </div>
                   </div>
-                  <div
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: 12,
-                      fontSize: 12,
-                      fontWeight: 500,
-                      background: `${STATUS_COLORS[agent.status]}20`,
-                      color: STATUS_COLORS[agent.status],
-                    }}
-                  >
-                    {STATUS_LABELS[agent.status]}
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <div
+                      style={{
+                        padding: "4px 10px",
+                        borderRadius: 12,
+                        fontSize: 12,
+                        fontWeight: 500,
+                        background: `${STATUS_COLORS[agent.status]}20`,
+                        color: STATUS_COLORS[agent.status],
+                      }}
+                    >
+                      {STATUS_LABELS[agent.status]}
+                    </div>
                   </div>
                 </div>
 
                 <p className="muted" style={{ fontSize: 13, marginTop: 12, marginBottom: 12 }}>
                   {info.description}
                 </p>
+
+                {/* Reason badge for inactive agents */}
+                {agent.status === "inactive" && !isSubscriptionActive(agent.type) && (
+                  <div style={{
+                    marginTop: 8, padding: "6px 10px", borderRadius: 6,
+                    background: "#1e3a5f", fontSize: 12, color: "#93c5fd",
+                    display: "flex", justifyContent: "space-between", alignItems: "center",
+                  }}>
+                    <span>Sin suscripción activa</span>
+                    <a href="/planes" style={{ color: "#60a5fa", textDecoration: "none", fontWeight: 600 }}>
+                      Ver planes →
+                    </a>
+                  </div>
+                )}
 
                 {/* Uso */}
                 {agent.usage_limit > 0 && (
@@ -221,10 +307,16 @@ export default function AgentsPage() {
                   <button
                     className={`btn ${agent.status === "active" ? "btn-ghost" : ""}`}
                     onClick={() => handleToggle(agent.id)}
-                    disabled={toggling === agent.id}
+                    disabled={toggling === agent.id || (agent.status === "inactive" && !hasAnyActiveSub)}
                     style={{ fontSize: 13 }}
                   >
-                    {toggling === agent.id ? "..." : agent.status === "active" ? "Pausar" : "Activar"}
+                    {toggling === agent.id
+                      ? "..."
+                      : agent.status === "active"
+                        ? "Pausar"
+                        : hasAnyActiveSub
+                          ? "Activar"
+                          : "Requiere plan"}
                   </button>
                   <button
                     className="btn btn-ghost"

@@ -1,0 +1,93 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { getAgent } from "@/lib/agents";
+import { getAgentPrompt, upsertAgentPrompt, initAgentPrompt, DEFAULT_PROMPTS } from "@/lib/prompts";
+
+type Params = { params: Promise<{ id: string }> };
+
+export async function GET(_req: Request, { params }: Params) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  const { id } = await params;
+  const agent = await getAgent(user.id, id);
+  if (!agent) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+
+  let prompt = await getAgentPrompt(id);
+
+  // Auto-crear prompt desde defaults si no existe
+  if (!prompt) {
+    prompt = await initAgentPrompt(id, agent.type);
+  }
+
+  // Auto-migrar modelos viejos a Moonshot
+  if (prompt && (prompt.model === "gpt-4o-mini" || prompt.model === "gpt-4o")) {
+    const newModel = prompt.model === "gpt-4o" ? "moonshot-v1-128k" : "moonshot-v1-8k";
+    await upsertAgentPrompt(id, { model: newModel });
+    prompt = { ...prompt, model: newModel };
+  }
+
+  const template = DEFAULT_PROMPTS[agent.type];
+  const basePrompt = template?.system_prompt || "";
+
+  // Extraer sub-prompt: si el system_prompt empieza con el base, el resto es sub-prompt
+  let subPrompt = "";
+  if (prompt.system_prompt.startsWith(basePrompt)) {
+    const suffix = prompt.system_prompt.slice(basePrompt.length).trim();
+    // Remover header de knowledge/memory si existe
+    const knowledgeIdx = suffix.indexOf("## Conocimiento");
+    const memoryIdx = suffix.indexOf("## Memoria");
+    const cutIdx = Math.min(
+      knowledgeIdx >= 0 ? knowledgeIdx : Infinity,
+      memoryIdx >= 0 ? memoryIdx : Infinity
+    );
+    subPrompt = cutIdx < Infinity ? suffix.slice(0, cutIdx).trim() : suffix.trim();
+  }
+
+  return NextResponse.json({
+    prompt: {
+      ...prompt,
+      sub_prompt: subPrompt,
+      base_prompt: basePrompt,
+    }
+  });
+}
+
+export async function PUT(req: Request, { params }: Params) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  const { id } = await params;
+  const agent = await getAgent(user.id, id);
+  if (!agent) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+
+  const body = await req.json();
+  const { sub_prompt, system_prompt, user_prompt_template, temperature, max_tokens, model } = body;
+
+  // Si envían sub_prompt, concatenar con el base
+  let finalSystemPrompt = system_prompt;
+  if (sub_prompt !== undefined) {
+    const template = DEFAULT_PROMPTS[agent.type];
+    if (template) {
+      finalSystemPrompt = `${template.system_prompt}\n\n## Configuración adicional del agente\n\n${sub_prompt}`.trim();
+    }
+  }
+
+  try {
+    const prompt = await upsertAgentPrompt(id, {
+      ...(finalSystemPrompt !== undefined && { system_prompt: finalSystemPrompt }),
+      ...(user_prompt_template !== undefined && { user_prompt_template }),
+      ...(temperature !== undefined && { temperature }),
+      ...(max_tokens !== undefined && { max_tokens }),
+      ...(model !== undefined && { model }),
+    });
+    return NextResponse.json({ prompt });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Error" },
+      { status: 500 }
+    );
+  }
+}

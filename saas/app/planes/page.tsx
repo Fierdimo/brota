@@ -15,6 +15,15 @@ type Subscription = {
   status: string;
   cancel_at_period_end: boolean;
   current_period_end: string | null;
+  credits_used: number;
+  credits_limit: number;
+};
+
+type CreditHistoryItem = {
+  month: string;
+  credits_used: number;
+  credits_limit: number;
+  breakdown: Record<string, number>;
 };
 
 export default function PlanesPage() {
@@ -23,6 +32,7 @@ export default function PlanesPage() {
   const [error, setError] = useState("");
   const [user, setUser] = useState<{ id: string } | null>(null);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [creditHistory, setCreditHistory] = useState<CreditHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -32,9 +42,19 @@ export default function PlanesPage() {
       setUser(user);
 
       if (user) {
-        const res = await fetch("/api/subscriptions");
-        const data = await res.json();
-        setSubscriptions(data.subscriptions || []);
+        const [subsRes, historyRes] = await Promise.all([
+          fetch("/api/subscriptions"),
+          fetch("/api/credit-history"),
+        ]);
+
+        const subsData = await subsRes.json();
+        setSubscriptions(subsData.subscriptions || []);
+
+        // Credit history
+        if (historyRes.ok) {
+          const histData = await historyRes.json();
+          setCreditHistory(histData.history || []);
+        }
       }
       setLoading(false);
     }
@@ -42,13 +62,19 @@ export default function PlanesPage() {
   }, []);
 
   const isDev = process.env.NODE_ENV !== "production";
-  const isActive = (s: Subscription) => s.status === "active" || (isDev && s.status === "past_due");
+  const isSubActive = (s: Subscription) =>
+    s.status === "active" ||
+    s.status === "trialing" ||
+    (isDev && s.status === "past_due") ||
+    (s.status === "past_due" &&
+      s.current_period_end &&
+      new Date(s.current_period_end) > new Date());
 
   const activeBase = subscriptions.find(
-    (s) => s.type === "base" && isActive(s)
+    (s) => s.type === "base" && isSubActive(s)
   );
   const activeAddons = subscriptions.filter(
-    (s) => s.type === "addon" && isActive(s)
+    (s) => s.type === "addon" && isSubActive(s)
   );
 
   async function handleChoose(productKey: string) {
@@ -109,13 +135,33 @@ export default function PlanesPage() {
           <h2 style={{ fontSize: 16, marginBottom: 8 }}>Tu suscripción actual</h2>
           {activeBase ? (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className="badge" style={{ background: "#22c55e20", color: "#22c55e" }}>
-                ✓ Activo
+              <span
+                className="badge"
+                style={{
+                  background:
+                    activeBase.status === "past_due" ? "#78350f" : "#22c55e20",
+                  color:
+                    activeBase.status === "past_due" ? "#fbbf24" : "#22c55e",
+                }}
+              >
+                {activeBase.status === "past_due" ? "⚠️ Pago pendiente" : "✓ Activo"}
               </span>
-              <span style={{ fontWeight: 600 }}>{PLAN_INFO[activeBase.plan as PlanKey]?.name || activeBase.plan}</span>
+              <span style={{ fontWeight: 600 }}>
+                {PLAN_INFO[activeBase.plan as PlanKey]?.name || activeBase.plan}
+              </span>
               {activeBase.cancel_at_period_end && (
                 <span className="badge" style={{ background: "#eab30820", color: "#eab308" }}>
-                  Se cancela el {new Date(activeBase.current_period_end!).toLocaleDateString("es")}
+                  Se cancela el{" "}
+                  {new Date(activeBase.current_period_end!).toLocaleDateString("es")}
+                </span>
+              )}
+              {activeBase.status === "past_due" && activeBase.current_period_end && (
+                <span className="badge" style={{ background: "#78350f", color: "#fbbf24" }}>
+                  Acceso hasta{" "}
+                  {new Date(activeBase.current_period_end).toLocaleDateString("es", {
+                    day: "numeric",
+                    month: "long",
+                  })}
                 </span>
               )}
             </div>
@@ -152,6 +198,95 @@ export default function PlanesPage() {
                     )}
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* ── Créditos por suscripción ─────────────────────── */}
+          {(activeBase || activeAddons.length > 0) && (
+            <div style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>Créditos por servicio</div>
+              <div style={{ display: "grid", gap: 10 }}>
+                {/* Base plan credits */}
+                {activeBase && activeBase.credits_limit > 0 && (() => {
+                  const pct = activeBase.credits_limit > 0
+                    ? Math.round((activeBase.credits_used / activeBase.credits_limit) * 100)
+                    : 0;
+                  return (
+                    <div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                        <span style={{ fontSize: 12 }}>🎯 LeadGen (plan base)</span>
+                        <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                          {activeBase.credits_used.toLocaleString()} / {activeBase.credits_limit.toLocaleString()}
+                        </span>
+                      </div>
+                      <div style={{ height: 5, background: "#1f2937", borderRadius: 3 }}>
+                        <div style={{
+                          height: "100%",
+                          width: `${Math.min(pct, 100)}%`,
+                          background: pct > 80 ? "#ef4444" : "#3b82f6",
+                          borderRadius: 3,
+                        }} />
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Addon credits */}
+                {activeAddons.filter((a) => a.credits_limit > 0).map((a) => {
+                  const info = ADDON_INFO[a.plan as AddonKey];
+                  const pct = a.credits_limit > 0
+                    ? Math.round((a.credits_used / a.credits_limit) * 100)
+                    : 0;
+                  return (
+                    <div key={a.id}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                        <span style={{ fontSize: 12 }}>{info?.icon} {info?.name || a.plan}</span>
+                        <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                          {a.credits_used.toLocaleString()} / {a.credits_limit.toLocaleString()}
+                        </span>
+                      </div>
+                      <div style={{ height: 5, background: "#1f2937", borderRadius: 3 }}>
+                        <div style={{
+                          height: "100%",
+                          width: `${Math.min(pct, 100)}%`,
+                          background: pct > 80 ? "#ef4444" : "#3b82f6",
+                          borderRadius: 3,
+                        }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ── Historial de créditos ──────────────────────── */}
+          {creditHistory.length > 0 && (
+            <div style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Historial de uso</div>
+              <div style={{ display: "grid", gap: 6 }}>
+                {creditHistory.map((h) => {
+                  const pct = h.credits_limit > 0
+                    ? Math.round((h.credits_used / h.credits_limit) * 100)
+                    : 0;
+                  return (
+                    <div key={h.month} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12 }}>
+                      <span style={{ minWidth: 60, color: "var(--muted)" }}>{h.month}</span>
+                      <div style={{ flex: 1, height: 6, background: "#1f2937", borderRadius: 3 }}>
+                        <div style={{
+                          height: "100%",
+                          width: `${Math.min(pct, 100)}%`,
+                          background: pct > 80 ? "#ef4444" : "#3b82f6",
+                          borderRadius: 3,
+                        }} />
+                      </div>
+                      <span style={{ minWidth: 80, textAlign: "right", color: "var(--muted)" }}>
+                        {h.credits_used.toLocaleString()} / {h.credits_limit.toLocaleString()}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -286,6 +421,20 @@ export default function PlanesPage() {
                 ) : isCancelling ? (
                   <div style={{ textAlign: "center", padding: 8, fontSize: 13, color: "#eab308" }}>
                     Se cancela el {sub ? new Date(sub.current_period_end!).toLocaleDateString("es") : ""}
+                  </div>
+                ) : sub && sub.status === "past_due" ? (
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <div style={{ flex: 1, textAlign: "center", padding: 8, background: "#78350f", borderRadius: 6, color: "#fbbf24", fontSize: 13 }}>
+                      ⚠️ Pago pendiente
+                    </div>
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => sub && handleCancel(sub.id)}
+                      disabled={busy === sub?.id}
+                      style={{ fontSize: 13, color: "#ef4444" }}
+                    >
+                      Cancelar
+                    </button>
                   </div>
                 ) : (
                   <button

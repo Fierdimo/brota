@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 type AgentType = "leadgen" | "support" | "content" | "research" | "invoice";
@@ -17,10 +17,54 @@ type Agent = {
   created_at: string;
 };
 
-type AgentStats = {
-  usage_percentage: number;
+type AgentPrompt = {
+  system_prompt: string;
+  sub_prompt: string;
+  base_prompt: string;
+  user_prompt_template: string | null;
+  temperature: number;
+  max_tokens: number;
+  model: string;
+};
+
+type KnowledgeDoc = {
+  id: string;
+  filename: string;
+  file_type: string;
+  file_size: number;
+  ocr_status: string;
+  agent_id: string | null;
   created_at: string;
-  last_active: string;
+};
+
+type Conversation = {
+  id: string;
+  channel: string;
+  channel_id: string;
+  memory: Record<string, unknown>;
+  created_at: string;
+  messages: { id: string; role: string; content: string; created_at: string }[];
+};
+
+type UsageStats = {
+  total_jobs: number;
+  total_tokens: number;
+  total_cost_cents: number;
+  month_tokens: number;
+  month_cost_cents: number;
+  month_jobs: number;
+};
+
+type CreditBalance = {
+  used: number;
+  limit: number;
+  remaining: number;
+  percentage: number;
+};
+
+type TestUsage = {
+  used: number;
+  limit: number;
 };
 
 const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string }> = {
@@ -31,7 +75,19 @@ const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string }> = {
   invoice: { name: "Invoice & Pay", icon: "💰" },
 };
 
-// Configuración específica por tipo
+// Agentes que NO muestran tab de conversaciones por defecto
+const HIDE_CONVERSATIONS: AgentType[] = ["leadgen", "research"];
+
+type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels";
+
+const INPUT_STYLE: React.CSSProperties = {
+  width: "100%", padding: 10, background: "#0d1020",
+  border: "1px solid var(--line)", borderRadius: 6,
+  color: "var(--text)", fontFamily: "inherit",
+};
+
+// ── Config por tipo ──────────────────────────────────────────
+
 function SupportConfig({ config, onChange }: { config: Record<string, unknown>; onChange: (c: Record<string, unknown>) => void }) {
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -42,7 +98,7 @@ function SupportConfig({ config, onChange }: { config: Record<string, unknown>; 
           onChange={(e) => onChange({ ...config, welcome_message: e.target.value })}
           placeholder="¡Hola! ¿En qué puedo ayudarte?"
           rows={3}
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit", resize: "vertical" }}
+          style={{ ...INPUT_STYLE, resize: "vertical" }}
         />
       </div>
       <div>
@@ -52,7 +108,7 @@ function SupportConfig({ config, onChange }: { config: Record<string, unknown>; 
           value={(config.business_hours as string) || ""}
           onChange={(e) => onChange({ ...config, business_hours: e.target.value })}
           placeholder="Lun-Vie 9:00-18:00"
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         />
       </div>
       <div>
@@ -82,10 +138,10 @@ function ContentConfig({ config, onChange }: { config: Record<string, unknown>; 
         <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Temas principales</label>
         <input
           type="text"
-          value={(config.topics as string)?.join(", ") || ""}
+          value={Array.isArray(config.topics) ? config.topics.join(", ") : ""}
           onChange={(e) => onChange({ ...config, topics: e.target.value.split(",").map((s) => s.trim()) })}
           placeholder="marketing, productos, tips"
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         />
       </div>
       <div>
@@ -93,7 +149,7 @@ function ContentConfig({ config, onChange }: { config: Record<string, unknown>; 
         <select
           value={(config.tone as string) || "profesional"}
           onChange={(e) => onChange({ ...config, tone: e.target.value })}
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         >
           <option value="profesional">Profesional</option>
           <option value="casual">Casual</option>
@@ -138,20 +194,20 @@ function ResearchConfig({ config, onChange }: { config: Record<string, unknown>;
         <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Áreas de enfoque</label>
         <input
           type="text"
-          value={(config.focus_areas as string)?.join(", ") || ""}
+          value={Array.isArray(config.focus_areas) ? config.focus_areas.join(", ") : ""}
           onChange={(e) => onChange({ ...config, focus_areas: e.target.value.split(",").map((s) => s.trim()) })}
           placeholder="competidores, tendencias, precios"
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         />
       </div>
       <div>
         <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Competidores a monitorear</label>
         <input
           type="text"
-          value={(config.competitors as string)?.join(", ") || ""}
+          value={Array.isArray(config.competitors) ? config.competitors.join(", ") : ""}
           onChange={(e) => onChange({ ...config, competitors: e.target.value.split(",").map((s) => s.trim()) })}
           placeholder="competidor1.com, competitor2.com"
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         />
       </div>
       <div>
@@ -159,7 +215,7 @@ function ResearchConfig({ config, onChange }: { config: Record<string, unknown>;
         <select
           value={(config.report_frequency as string) || "semanal"}
           onChange={(e) => onChange({ ...config, report_frequency: e.target.value })}
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         >
           <option value="diario">Diario</option>
           <option value="semanal">Semanal</option>
@@ -180,7 +236,7 @@ function InvoiceConfig({ config, onChange }: { config: Record<string, unknown>; 
           type="number"
           value={(config.payment_terms as number) || 30}
           onChange={(e) => onChange({ ...config, payment_terms: Number(e.target.value) })}
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         />
       </div>
       <div>
@@ -190,7 +246,7 @@ function InvoiceConfig({ config, onChange }: { config: Record<string, unknown>; 
           value={(config.reminder_days as number[])?.join(", ") || "7, 3, 1"}
           onChange={(e) => onChange({ ...config, reminder_days: e.target.value.split(",").map((s) => Number(s.trim())) })}
           placeholder="7, 3, 1"
-          style={{ width: "100%", padding: 10, background: "#0d1020", border: "1px solid var(--line)", borderRadius: 6, color: "var(--text)", fontFamily: "inherit" }}
+          style={INPUT_STYLE}
         />
       </div>
       <div>
@@ -218,78 +274,779 @@ function LeadGenConfig() {
   );
 }
 
+// ── Tab: Prompt (sub-prompt architecture) ─────────────────────
+
+function PromptTab({ agentId, agentType, config, onConfigChange }: {
+  agentId: string;
+  agentType: AgentType;
+  config: Record<string, unknown>;
+  onConfigChange: (c: Record<string, unknown>) => void;
+}) {
+  const [prompt, setPrompt] = useState<AgentPrompt | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    fetch(`/api/agents/${agentId}/prompt`)
+      .then((r) => {
+        if (!r.ok) throw new Error("Error al cargar prompt");
+        return r.json();
+      })
+      .then((data) => {
+        setPrompt(data.prompt);
+        setLoading(false);
+      })
+      .catch((err) => {
+        setError(err.message);
+        setLoading(false);
+      });
+  }, [agentId]);
+
+  async function handleSave() {
+    if (!prompt) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      const res = await fetch(`/api/agents/${agentId}/prompt`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sub_prompt: prompt.sub_prompt,
+          user_prompt_template: prompt.user_prompt_template,
+        }),
+      });
+      if (res.ok) setMessage("Guardado correctamente");
+      else {
+        const data = await res.json();
+        setMessage(data.error || "Error al guardar");
+      }
+    } catch {
+      setMessage("Error de conexión");
+    }
+    setSaving(false);
+  }
+
+  if (loading) return <p className="muted">Cargando prompt...</p>;
+  if (error) return <p style={{ color: "#ef4444", fontSize: 13 }}>{error}</p>;
+  if (!prompt) return <p className="muted">Prompt no disponible</p>;
+
+  // Variables que se usan en el prompt y vienen del config
+  const VAR_FIELDS: { key: string; label: string; placeholder: string }[] = [
+    { key: "business_name", label: "Nombre del negocio", placeholder: "Mi Negocio" },
+    { key: "business_type", label: "Rubro / Tipo de negocio", placeholder: "restaurante, consultora, tienda..." },
+    { key: "city", label: "Ciudad", placeholder: "Buenos Aires" },
+  ];
+
+  // Variables adicionales según tipo de agente
+  const EXTRA_FIELDS: Record<AgentType, { key: string; label: string; placeholder: string }[]> = {
+    leadgen: [],
+    support: [
+      { key: "business_hours", label: "Horario de atención", placeholder: "Lun-Vie 9:00-18:00" },
+      { key: "welcome_message", label: "Mensaje de bienvenida", placeholder: "¡Hola! ¿En qué puedo ayudarte?" },
+    ],
+    content: [
+      { key: "tone", label: "Tono", placeholder: "profesional, casual, amigable..." },
+      { key: "topics", label: "Temas principales", placeholder: "marketing, productos, tips" },
+    ],
+    research: [
+      { key: "focus_areas", label: "Áreas de enfoque", placeholder: "competidores, tendencias" },
+      { key: "competitors", label: "Competidores", placeholder: "competidor1.com, competitor2.com" },
+    ],
+    invoice: [],
+  };
+
+  const allFields = [...VAR_FIELDS, ...EXTRA_FIELDS[agentType]];
+
+  return (
+    <div>
+      {/* Variables del agente */}
+      <div style={{ marginBottom: 24 }}>
+        <label style={{ display: "block", fontSize: 13, marginBottom: 4, fontWeight: 600 }}>
+          Variables del agente
+        </label>
+        <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+          Estos valores se reemplazan automáticamente en las directrices base donde aparecen entre {"{{ }}"}.
+        </p>
+        <div style={{ display: "grid", gap: 10 }}>
+          {allFields.map((field) => (
+            <div key={field.key}>
+              <label style={{ display: "block", fontSize: 12, marginBottom: 2, color: "var(--muted)" }}>
+                {`{{${field.key}}}`}
+              </label>
+              <input
+                type="text"
+                value={String(config[field.key] || "")}
+                onChange={(e) => onConfigChange({ ...config, [field.key]: e.target.value })}
+                placeholder={field.placeholder}
+                style={INPUT_STYLE}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Directrices base (read-only) */}
+      <div style={{ marginBottom: 20 }}>
+        <label style={{ display: "block", fontSize: 13, marginBottom: 4, fontWeight: 600, color: "var(--muted)" }}>
+          Directrices base del agente
+        </label>
+        <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          Instrucciones principales que definen el comportamiento del agente. No se pueden modificar.
+        </p>
+        <div style={{
+          width: "100%", padding: 10, background: "#0a0e1a", border: "1px solid var(--line)",
+          borderRadius: 6, color: "var(--muted)", fontFamily: "monospace", fontSize: 12,
+          maxHeight: 200, overflow: "auto", lineHeight: 1.5, whiteSpace: "pre-wrap",
+        }}>
+          {prompt.base_prompt}
+        </div>
+      </div>
+
+      {/* Sub-prompt (editable) */}
+      <div style={{ marginBottom: 20 }}>
+        <label style={{ display: "block", fontSize: 13, marginBottom: 4, fontWeight: 600 }}>
+          Instrucciones personalizadas
+        </label>
+        <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          Agregá instrucciones adicionales que se inyectarán después de las directrices base.
+        </p>
+        <textarea
+          value={prompt.sub_prompt}
+          onChange={(e) => setPrompt({ ...prompt, sub_prompt: e.target.value })}
+          rows={10}
+          placeholder={"Ejemplo:\n- Si el cliente pregunta por precios, redirigí a la página de pricing.\n- Usá un tono cercano y evitá jerga técnica.\n- Si no tenés la información, ofrecé connectar con un humano."}
+          style={{ ...INPUT_STYLE, fontFamily: "monospace", fontSize: 13, resize: "vertical" }}
+        />
+      </div>
+
+      {/* User prompt template (solo para algunos tipos) */}
+      {(agentType === "content" || agentType === "research") && (
+        <div style={{ marginBottom: 20 }}>
+          <label style={{ display: "block", fontSize: 13, marginBottom: 4, fontWeight: 600 }}>Template del mensaje del usuario</label>
+          <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+            Template para el mensaje que recibe el agente. Dejar vacío para usar el predeterminado.
+          </p>
+          <textarea
+            value={prompt.user_prompt_template || ""}
+            onChange={(e) => setPrompt({ ...prompt, user_prompt_template: e.target.value || null })}
+            rows={3}
+            placeholder="Template para el mensaje del usuario (usa variables)"
+            style={{ ...INPUT_STYLE, fontFamily: "monospace", fontSize: 13, resize: "vertical" }}
+          />
+        </div>
+      )}
+
+      {message && (
+        <div style={{ marginTop: 12, padding: 10, background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c", borderRadius: 6, fontSize: 13 }}>
+          {message}
+        </div>
+      )}
+
+      <button className="btn" onClick={handleSave} disabled={saving} style={{ marginTop: 16 }}>
+        {saving ? "Guardando..." : "Guardar prompt"}
+      </button>
+    </div>
+  );
+}
+
+// ── Tab: Documents (with add/remove) ─────────────────────────
+
+function DocumentsTab({ agentId }: { agentId: string }) {
+  const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [adding, setAdding] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function loadDocs() {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/documents`);
+      if (!res.ok) throw new Error("Error cargando documentos");
+      const data = await res.json();
+      setDocs(data.documents || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error");
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => { loadDocs(); }, [agentId]);
+
+  // Poll OCR status cada 3s si hay docs procesando
+  useEffect(() => {
+    const hasProcessing = docs.some((d) => d.ocr_status === "pending" || d.ocr_status === "processing");
+    if (!hasProcessing) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/agents/${agentId}/documents`);
+        if (res.ok) {
+          const data = await res.json();
+          setDocs(data.documents || []);
+        }
+      } catch { /* ignore */ }
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [agentId, docs]);
+
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploading(true);
+    setUploadMsg("Subiendo...");
+    setError("");
+
+    const form = new FormData();
+    form.append("file", file);
+
+    try {
+      const res = await fetch("/api/knowledge", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) {
+        setUploadMsg("");
+        setError(data.error || "Error subiendo archivo");
+      } else {
+        const newDoc = data.doc;
+        // Asociar automáticamente al agente
+        if (newDoc?.id) {
+          await fetch(`/api/agents/${agentId}/documents`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ document_id: newDoc.id }),
+          });
+        }
+        setUploadMsg("Archivo subido. OCR en proceso...");
+        await loadDocs();
+      }
+    } catch {
+      setError("Error de conexión");
+    }
+
+    setUploading(false);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  async function handleAssociate(docId: string) {
+    setAdding(docId);
+    try {
+      const res = await fetch(`/api/agents/${agentId}/documents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ document_id: docId }),
+      });
+      if (res.ok) {
+        setDocs((prev) => prev.map((d) => d.id === docId ? { ...d, agent_id: agentId } : d));
+      }
+    } catch { /* ignore */ }
+    setAdding(null);
+  }
+
+  async function handleDisassociate(docId: string) {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/documents`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ document_id: docId }),
+      });
+      if (res.ok) {
+        setDocs((prev) => prev.map((d) => d.id === docId ? { ...d, agent_id: null } : d));
+      }
+    } catch { /* ignore */ }
+  }
+
+  const [retrying, setRetrying] = useState<string | null>(null);
+
+  async function handleRetryOcr(docId: string) {
+    setRetrying(docId);
+    setDocs((prev) => prev.map((d) => d.id === docId ? { ...d, ocr_status: "processing" } : d));
+    try {
+      const res = await fetch(`/api/knowledge/${docId}`, { method: "POST" });
+      const data = await res.json();
+      if (res.ok) {
+        await loadDocs();
+      } else {
+        setDocs((prev) => prev.map((d) => d.id === docId ? { ...d, ocr_status: "error" } : d));
+        setError(data.error || "Error en OCR");
+      }
+    } catch {
+      setDocs((prev) => prev.map((d) => d.id === docId ? { ...d, ocr_status: "error" } : d));
+      setError("Error de conexión");
+    }
+    setRetrying(null);
+  }
+
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  async function handleDelete(docId: string) {
+    if (!confirm("¿Eliminar este documento? Se borrará permanentemente.")) return;
+    setDeleting(docId);
+    try {
+      const res = await fetch(`/api/knowledge/${docId}`, { method: "DELETE" });
+      if (res.ok) {
+        setDocs((prev) => prev.filter((d) => d.id !== docId));
+      }
+    } catch { /* ignore */ }
+    setDeleting(null);
+  }
+
+  if (loading) return <p className="muted">Cargando documentos...</p>;
+  if (error) return <p style={{ color: "#ef4444", fontSize: 13 }}>{error}</p>;
+
+  const agentDocs = docs.filter((d) => d.agent_id === agentId);
+  const sharedDocs = docs.filter((d) => d.agent_id !== agentId);
+
+  return (
+    <div>
+      <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
+        Los documentos del agente se usan como contexto en sus respuestas.
+      </p>
+
+      {/* Upload */}
+      <div style={{ marginBottom: 20, padding: 14, background: "#0d1020", borderRadius: 8, border: "1px solid var(--line)" }}>
+        <label style={{ fontSize: 13, fontWeight: 600 }}>Subir documento</label>
+        <p className="muted" style={{ fontSize: 12, margin: "2px 0 8px" }}>
+          PDF, PNG, JPG, TIFF — máx 50 MB
+        </p>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp"
+          onChange={handleUpload}
+          style={{
+            background: "#11142a", border: "1px solid var(--line)",
+            color: "var(--text)", borderRadius: 6, padding: "6px 10px",
+            fontSize: 13, fontFamily: "inherit", width: "100%",
+          }}
+          disabled={uploading}
+        />
+        {uploadMsg && <p style={{ fontSize: 12, color: "#22c55e", marginTop: 6 }}>{uploadMsg}</p>}
+      </div>
+
+      {/* Docs del agente */}
+      <div style={{ marginBottom: 20 }}>
+        <h3 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Documentos del agente ({agentDocs.length})</h3>
+        {agentDocs.length === 0 ? (
+          <p className="muted" style={{ fontSize: 12 }}>No hay documentos asociados a este agente</p>
+        ) : (
+          <div style={{ display: "grid", gap: 6 }}>
+            {agentDocs.map((doc) => (
+              <div key={doc.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, background: "#11142a", borderRadius: 6 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{doc.filename}</div>
+                  <div style={{ fontSize: 11, color: "var(--muted)" }}>
+                    {doc.file_type} · {(doc.file_size / 1024).toFixed(0)}KB
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  {doc.ocr_status === "processing" || doc.ocr_status === "pending" ? (
+                    <span style={{ fontSize: 11, color: "#60a5fa" }}>⏳ Procesando...</span>
+                  ) : (
+                    <span style={{
+                      fontSize: 11, padding: "2px 8px", borderRadius: 4,
+                      background: doc.ocr_status === "done" ? "#1c3b1c" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "#3b1c1c" : "#1e3a5f",
+                      color: doc.ocr_status === "done" ? "#22c55e" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "#ef4444" : "#60a5fa",
+                    }}>
+                      {doc.ocr_status === "done" ? "✅ OCR listo" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "❌ Error OCR" : doc.ocr_status}
+                    </span>
+                  )}
+                  {(doc.ocr_status === "error" || doc.ocr_status === "failed") && (
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => handleRetryOcr(doc.id)}
+                      disabled={retrying === doc.id}
+                      style={{ padding: "4px 8px", fontSize: 11, color: "#60a5fa" }}
+                    >
+                      {retrying === doc.id ? "..." : "Reintentar"}
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => handleDisassociate(doc.id)}
+                    style={{ padding: "4px 8px", fontSize: 11, color: "#f59e0b" }}
+                  >
+                    Desasociar
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => handleDelete(doc.id)}
+                    disabled={deleting === doc.id}
+                    style={{ padding: "4px 8px", fontSize: 11, color: "#ef4444" }}
+                  >
+                    {deleting === doc.id ? "..." : "Eliminar"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Docs compartidos disponibles */}
+      {sharedDocs.length > 0 && (
+        <div>
+          <h3 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Documentos disponibles ({sharedDocs.length})</h3>
+          <div style={{ display: "grid", gap: 6 }}>
+            {sharedDocs.map((doc) => (
+              <div key={doc.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, background: "#0d1020", borderRadius: 6, border: "1px solid var(--line)" }}>
+                <div>
+                  <div style={{ fontSize: 13 }}>{doc.filename}</div>
+                  <div style={{ fontSize: 11, color: "var(--muted)" }}>
+                    {doc.file_type} · {(doc.file_size / 1024).toFixed(0)}KB
+                  </div>
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => handleAssociate(doc.id)}
+                    disabled={adding === doc.id}
+                    style={{ padding: "4px 10px", fontSize: 11 }}
+                  >
+                    {adding === doc.id ? "..." : "+ Agregar"}
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => handleDelete(doc.id)}
+                    disabled={deleting === doc.id}
+                    style={{ padding: "4px 8px", fontSize: 11, color: "#ef4444" }}
+                  >
+                    {deleting === doc.id ? "..." : "Eliminar"}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Tab: Conversations ────────────────────────────────────────
+
+function ConversationsTab({ agentId }: { agentId: string }) {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch(`/api/agents/${agentId}/conversations`)
+      .then((r) => {
+        if (!r.ok) throw new Error("Error cargando conversaciones");
+        return r.json();
+      })
+      .then((data) => { setConversations(data.conversations || []); })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [agentId]);
+
+  if (loading) return <p className="muted">Cargando conversaciones...</p>;
+  if (error) return <p style={{ color: "#ef4444", fontSize: 13 }}>{error}</p>;
+
+  return (
+    <div>
+      <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
+        Historial de conversaciones de este agente por canal.
+      </p>
+
+      {conversations.length === 0 ? (
+        <div style={{ textAlign: "center", padding: 30 }}>
+          <p className="muted">No hay conversaciones aún</p>
+          <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+            Las conversaciones aparecerán cuando el agente reciba mensajes
+          </p>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gap: 12 }}>
+          {conversations.map((conv) => (
+            <div key={conv.id} className="card" style={{ padding: 16 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <span style={{ fontSize: 12, padding: "2px 8px", background: "#1e3a5f", borderRadius: 4, color: "#60a5fa" }}>
+                    {conv.channel}
+                  </span>
+                  <span style={{ fontSize: 12, color: "var(--muted)" }}>{conv.channel_id}</span>
+                </div>
+                <span style={{ fontSize: 11, color: "var(--muted)" }}>
+                  {new Date(conv.created_at).toLocaleDateString("es")}
+                </span>
+              </div>
+              {conv.messages.length > 0 && (
+                <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
+                  Último: {conv.messages[conv.messages.length - 1].content.substring(0, 80)}...
+                </div>
+              )}
+              <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
+                {conv.messages.length} mensajes
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Tab: Test Chat ───────────────────────────────────────────
+
+function TestTab({ agentId, agentName }: { agentId: string; agentName: string }) {
+  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string; tokens?: number }[]>([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [testUsage, setTestUsage] = useState<TestUsage | null>(null);
+  const [error, setError] = useState("");
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetch(`/api/agents/${agentId}/run`)
+      .then((r) => r.json())
+      .then((data) => setTestUsage(data.testUsage))
+      .catch(() => {});
+  }, [agentId]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  async function handleSend() {
+    if (!input.trim() || sending) return;
+    const msg = input.trim();
+    setInput("");
+    setMessages((prev) => [...prev, { role: "user", content: msg }]);
+    setSending(true);
+    setError("");
+
+    try {
+      const res = await fetch(`/api/agents/${agentId}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: msg, isTest: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Error ejecutando");
+
+      setMessages((prev) => [...prev, {
+        role: "assistant",
+        content: data.output,
+        tokens: data.tokens,
+      }]);
+
+      if (data.is_test) {
+        setTestUsage((prev) => prev ? { ...prev, used: prev.used + 1 } : null);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error");
+      setMessages((prev) => [...prev, { role: "assistant", content: `[Error: ${e instanceof Error ? e.message : "Error"}]` }]);
+    }
+    setSending(false);
+  }
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <p className="muted" style={{ fontSize: 13 }}>
+          Probá las respuestas de <strong>{agentName}</strong> sin costo.
+        </p>
+        {testUsage && (
+          <span style={{ fontSize: 12, color: "var(--muted)" }}>
+            Pruebas: {testUsage.used}/{testUsage.limit}
+          </span>
+        )}
+      </div>
+
+      {/* Chat area */}
+      <div style={{
+        height: 400, overflowY: "auto", padding: 16,
+        background: "#0a0e1a", border: "1px solid var(--line)", borderRadius: 8,
+        marginBottom: 12, display: "flex", flexDirection: "column", gap: 12,
+      }}>
+        {messages.length === 0 && (
+          <div style={{ textAlign: "center", color: "var(--muted)", fontSize: 13, marginTop: 80 }}>
+            Escribí un mensaje para probar el agente
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} style={{
+            alignSelf: m.role === "user" ? "flex-end" : "flex-start",
+            maxWidth: "80%",
+          }}>
+            <div style={{
+              padding: "8px 12px", borderRadius: 8, fontSize: 13, lineHeight: 1.5,
+              background: m.role === "user" ? "var(--brand)" : "#11142a",
+              color: m.role === "user" ? "#fff" : "var(--text)",
+              whiteSpace: "pre-wrap",
+            }}>
+              {m.content}
+            </div>
+            {m.tokens !== undefined && (
+              <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
+                {m.tokens} tokens
+              </div>
+            )}
+          </div>
+        ))}
+        {sending && (
+          <div style={{ alignSelf: "flex-start", padding: "8px 12px", background: "#11142a", borderRadius: 8, fontSize: 13, color: "var(--muted)" }}>
+            Pensando...
+          </div>
+        )}
+        <div ref={chatEndRef} />
+      </div>
+
+      {/* Input */}
+      <div style={{ display: "flex", gap: 8 }}>
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && handleSend()}
+          placeholder="Escribí un mensaje de prueba..."
+          disabled={sending}
+          style={{ ...INPUT_STYLE, flex: 1 }}
+        />
+        <button className="btn" onClick={handleSend} disabled={sending || !input.trim()}>
+          {sending ? "..." : "Enviar"}
+        </button>
+      </div>
+
+      {error && (
+        <div style={{ marginTop: 8, padding: 8, background: "#3b1c1c", borderRadius: 6, fontSize: 12, color: "#ef4444" }}>
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Tab: Channels (placeholder for Phase 4) ──────────────────
+
+function ChannelsTab({ agentId }: { agentId: string }) {
+  return (
+    <div>
+      <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
+        Configurá los canales por los que este agente recibe y envía mensajes.
+      </p>
+      <div style={{ display: "grid", gap: 12 }}>
+        {[
+          { name: "WhatsApp", icon: "📱", desc: "WhatsApp Business API" },
+          { name: "Telegram", icon: "✈️", desc: "Telegram Bot API" },
+          { name: "Web Chat", icon: "🌐", desc: "Widget para tu sitio web" },
+          { name: "Email", icon: "📧", desc: "Respuestas por email" },
+        ].map((ch) => (
+          <div key={ch.name} style={{
+            display: "flex", justifyContent: "space-between", alignItems: "center",
+            padding: 16, background: "#11142a", borderRadius: 8, border: "1px solid var(--line)",
+          }}>
+            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+              <span style={{ fontSize: 24 }}>{ch.icon}</span>
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{ch.name}</div>
+                <div style={{ fontSize: 12, color: "var(--muted)" }}>{ch.desc}</div>
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <span style={{ fontSize: 11, padding: "2px 8px", background: "#1e3a5f", borderRadius: 4, color: "#60a5fa" }}>
+                Próximamente
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Main Page ────────────────────────────────────────────────
+
 export default function AgentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
   const [agent, setAgent] = useState<Agent | null>(null);
-  const [stats, setStats] = useState<AgentStats | null>(null);
   const [config, setConfig] = useState<Record<string, unknown>>({});
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [message, setMessage] = useState("");
+  const [activeTab, setActiveTab] = useState<Tab>("config");
+  const [usageStats, setUsageStats] = useState<UsageStats | null>(null);
+  const [creditBalance, setCreditBalance] = useState<CreditBalance | null>(null);
 
   async function load() {
-    const res = await fetch(`/api/agents/${id}`);
-    if (!res.ok) {
-      router.push("/agents");
-      return;
+    try {
+      const res = await fetch(`/api/agents/${id}`);
+      if (!res.ok) {
+        router.push("/agents");
+        return;
+      }
+      const data = await res.json();
+      setAgent(data.agent);
+      setConfig(data.agent.config || {});
+      setName(data.agent.name);
+
+      const statsRes = await fetch(`/api/agents/${id}/run`);
+      if (statsRes.ok) {
+        const statsData = await statsRes.json();
+        setUsageStats(statsData.stats);
+        setCreditBalance(statsData.creditBalance);
+      }
+    } catch {
+      setMessage("Error de conexión");
     }
-    const data = await res.json();
-    setAgent(data.agent);
-    setConfig(data.agent.config || {});
-    setName(data.agent.name);
-
-    const statsRes = await fetch(`/api/agents/${id}/stats`);
-    const statsData = await statsRes.json();
-    setStats(statsData);
-
     setLoading(false);
   }
 
-  useEffect(() => {
-    load();
-  }, [id]);
+  useEffect(() => { load(); }, [id]);
 
   async function handleSave() {
     setSaving(true);
     setMessage("");
-
-    const res = await fetch(`/api/agents/${id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, config }),
-    });
-
-    if (res.ok) {
-      setMessage("Guardado correctamente");
-    } else {
-      setMessage("Error al guardar");
+    try {
+      const res = await fetch(`/api/agents/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, config }),
+      });
+      if (res.ok) setMessage("Guardado correctamente");
+      else {
+        const data = await res.json();
+        setMessage(data.error || "Error al guardar");
+      }
+    } catch {
+      setMessage("Error de conexión");
     }
-
     setSaving(false);
   }
 
   async function handleToggle() {
     setToggling(true);
-    const res = await fetch(`/api/agents/${id}/toggle`, { method: "POST" });
-    const data = await res.json();
-    if (agent) {
-      setAgent({ ...agent, status: data.status });
-    }
+    try {
+      const res = await fetch(`/api/agents/${id}/toggle`, { method: "POST" });
+      const data = await res.json();
+      if (agent) setAgent({ ...agent, status: data.status });
+    } catch { /* ignore */ }
     setToggling(false);
   }
 
-  if (loading) {
-    return <div className="wrap"><p className="muted">Cargando...</p></div>;
-  }
-
-  if (!agent) {
-    return <div className="wrap"><p className="muted">Agente no encontrado</p></div>;
-  }
+  if (loading) return <div className="wrap"><p className="muted">Cargando...</p></div>;
+  if (!agent) return <div className="wrap"><p className="muted">Agente no encontrado</p></div>;
 
   const info = AGENT_TYPE_INFO[agent.type];
+  const showConversations = !HIDE_CONVERSATIONS.includes(agent.type);
+
+  const tabs: { key: Tab; label: string; show: boolean }[] = [
+    { key: "config", label: "Configuración", show: true },
+    { key: "prompt", label: "Prompt IA", show: true },
+    { key: "docs", label: "Documentos", show: true },
+    { key: "channels", label: "Canales", show: true },
+    { key: "test", label: "Probar", show: true },
+    { key: "conversations", label: "Conversaciones", show: showConversations },
+  ].filter((t) => t.show);
 
   return (
     <div className="wrap" style={{ maxWidth: 700, margin: "0 auto" }}>
@@ -303,13 +1060,8 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
               value={name}
               onChange={(e) => setName(e.target.value)}
               style={{
-                fontSize: 20,
-                fontWeight: 700,
-                background: "transparent",
-                border: "none",
-                color: "var(--text)",
-                fontFamily: "inherit",
-                padding: 0,
+                fontSize: 20, fontWeight: 700, background: "transparent",
+                border: "none", color: "var(--text)", fontFamily: "inherit", padding: 0,
               }}
             />
             <div className="muted" style={{ fontSize: 14 }}>{info.name}</div>
@@ -329,56 +1081,132 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
-      {/* Stats */}
-      {stats && (
+      {/* Usage stats + Credit balance */}
+      {usageStats && (
         <div className="card" style={{ padding: 16, marginBottom: 20 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, textAlign: "center" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, textAlign: "center" }}>
             <div>
-              <div style={{ fontSize: 24, fontWeight: 700 }}>{agent.usage_count}</div>
-              <div className="muted" style={{ fontSize: 12 }}>Usos este mes</div>
+              <div style={{ fontSize: 20, fontWeight: 700 }}>{agent.usage_count}</div>
+              <div className="muted" style={{ fontSize: 11 }}>Usos</div>
             </div>
             <div>
-              <div style={{ fontSize: 24, fontWeight: 700 }}>{agent.usage_limit}</div>
-              <div className="muted" style={{ fontSize: 12 }}>Límite mensual</div>
+              <div style={{ fontSize: 20, fontWeight: 700 }}>{usageStats.month_tokens > 0 ? `${(usageStats.month_tokens / 1000).toFixed(0)}k` : "0"}</div>
+              <div className="muted" style={{ fontSize: 11 }}>Tokens/mes</div>
             </div>
             <div>
-              <div style={{ fontSize: 24, fontWeight: 700 }}>{stats.usage_percentage}%</div>
-              <div className="muted" style={{ fontSize: 12 }}>Uso</div>
+              <div style={{ fontSize: 20, fontWeight: 700 }}>${(usageStats.month_cost_cents / 1000).toFixed(2)}</div>
+              <div className="muted" style={{ fontSize: 11 }}>Costo/mes</div>
             </div>
+            <div>
+              <div style={{ fontSize: 20, fontWeight: 700 }}>{usageStats.month_jobs}</div>
+              <div className="muted" style={{ fontSize: 11 }}>Ejecuciones</div>
+            </div>
+          </div>
+
+          {/* Créditos */}
+          {creditBalance && creditBalance.limit > 0 && (
+            <div style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span style={{ fontSize: 12, color: "var(--muted)" }}>Créditos del plan</span>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>
+                  {creditBalance.used.toLocaleString()} / {creditBalance.limit.toLocaleString()}
+                </span>
+              </div>
+              <div style={{ height: 6, background: "#1f2937", borderRadius: 3 }}>
+                <div style={{
+                  height: "100%",
+                  width: `${Math.min(creditBalance.percentage, 100)}%`,
+                  background: creditBalance.percentage > 80 ? "#ef4444" : "#3b82f6",
+                  borderRadius: 3,
+                  transition: "width 0.3s",
+                }} />
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 4 }}>
+                <span className="muted">{creditBalance.remaining.toLocaleString()} restantes</span>
+                {creditBalance.percentage > 80 && (
+                  <a href="/planes" style={{ color: "#ef4444", textDecoration: "none", fontWeight: 600 }}>
+                    Actualizar plan →
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div style={{ display: "flex", gap: 0, borderBottom: "1px solid var(--line)", marginBottom: 20 }}>
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key)}
+            style={{
+              padding: "10px 16px", fontSize: 13, fontWeight: activeTab === tab.key ? 600 : 400,
+              background: "transparent", border: "none", borderBottom: `2px solid ${activeTab === tab.key ? "var(--brand)" : "transparent"}`,
+              color: activeTab === tab.key ? "var(--text)" : "var(--muted)", cursor: "pointer", fontFamily: "inherit",
+            }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab content */}
+      {activeTab === "config" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Configuración</h2>
+          {agent.type === "leadgen" && <LeadGenConfig />}
+          {agent.type === "support" && <SupportConfig config={config} onChange={setConfig} />}
+          {agent.type === "content" && <ContentConfig config={config} onChange={setConfig} />}
+          {agent.type === "research" && <ResearchConfig config={config} onChange={setConfig} />}
+          {agent.type === "invoice" && <InvoiceConfig config={config} onChange={setConfig} />}
+          {message && (
+            <div style={{ marginTop: 16, padding: 10, background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c", borderRadius: 6, fontSize: 13 }}>
+              {message}
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 12, marginTop: 20 }}>
+            <button className="btn" onClick={handleSave} disabled={saving}>
+              {saving ? "Guardando..." : "Guardar cambios"}
+            </button>
           </div>
         </div>
       )}
 
-      {/* Configuración */}
-      <div className="card" style={{ padding: 20 }}>
-        <h2 style={{ fontSize: 16, marginBottom: 16 }}>Configuración</h2>
-
-        {agent.type === "leadgen" && <LeadGenConfig />}
-        {agent.type === "support" && <SupportConfig config={config} onChange={setConfig} />}
-        {agent.type === "content" && <ContentConfig config={config} onChange={setConfig} />}
-        {agent.type === "research" && <ResearchConfig config={config} onChange={setConfig} />}
-        {agent.type === "invoice" && <InvoiceConfig config={config} onChange={setConfig} />}
-
-        {message && (
-          <div
-            style={{
-              marginTop: 16,
-              padding: 10,
-              background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c",
-              borderRadius: 6,
-              fontSize: 13,
-            }}
-          >
-            {message}
-          </div>
-        )}
-
-        <div style={{ display: "flex", gap: 12, marginTop: 20 }}>
-          <button className="btn" onClick={handleSave} disabled={saving}>
-            {saving ? "Guardando..." : "Guardar cambios"}
-          </button>
+      {activeTab === "prompt" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Prompt IA</h2>
+          <PromptTab agentId={id} agentType={agent.type} config={config} onConfigChange={setConfig} />
         </div>
-      </div>
+      )}
+
+      {activeTab === "docs" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Documentos</h2>
+          <DocumentsTab agentId={id} />
+        </div>
+      )}
+
+      {activeTab === "channels" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Canales</h2>
+          <ChannelsTab agentId={id} />
+        </div>
+      )}
+
+      {activeTab === "test" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Probar agente</h2>
+          <TestTab agentId={id} agentName={agent.name} />
+        </div>
+      )}
+
+      {activeTab === "conversations" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Conversaciones</h2>
+          <ConversationsTab agentId={id} />
+        </div>
+      )}
     </div>
   );
 }

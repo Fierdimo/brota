@@ -39,6 +39,10 @@
 ### 4. Backend (nuevo)
 - Base de datos de usuarios y estado (trial activo / expira / plan / activo).
 - Límites por plan. Webhooks de Stripe → actualizan estado.
+- **Estados de suscripción**: active, trialing, past_due (grace period 3 días),
+  canceled, unpaid, incomplete_expired. Ver `8-estados-suscripcion.md`.
+- **Control de acceso**: agentes desactivan/reactivan automáticamente al cambiar
+  el estado de la suscripción. Addons requieren suscripción independiente.
 
 ## Stack propuesto
 
@@ -54,11 +58,13 @@
 
 1. ✅ **Fundación SaaS**: Next.js + Supabase (auth magic link + tabla de usuarios) +
    demo con login.
-2. **Trial y límites**: acceso por tiempo/uso + estado de cuenta + gating. (Base ya en Fase 1.)
+2. ✅ **Trial y límites**: acceso por tiempo/uso + estado de cuenta + gating.
 3. ✅ **Pagos Stripe**: Checkout de suscripción, planes, webhooks, desbloqueo, portal.
 4. ✅ **Bot de ventas WhatsApp**: conversacional (`leadgen-agent/src/sales-agent.js`
    + `whatsapp.js`), cualifica y entrega el enlace al demo (`DEMO_URL`).
-5. **Realinear** landing/pricing/outreach a "prueba gratis → suscríbete".
+5. ✅ **Estados de suscripción**: grace period, desactivación automática de agentes,
+   control de acceso por addon, UI de estados. Ver `8-estados-suscripcion.md`.
+6. **Realinear** landing/pricing/outreach a "prueba gratis → suscríbete".
    (Landing, 4-pricing y 6-plan hechos; falta terminar el outreach.)
 
 ## Pendientes / riesgos

@@ -8,6 +8,16 @@ import {
   type AgentType,
 } from "@/lib/agents";
 import { getAccount } from "@/lib/account";
+import { checkBasePlanAccess, checkAddonAccess } from "@/lib/subscriptions";
+
+// Mapeo agente → addon requerido (null = requiere plan base)
+const AGENT_ADDON_MAP: Record<AgentType, string | null> = {
+  leadgen: null,     // Requiere plan base
+  support: "support",
+  content: "content",
+  research: "research",
+  invoice: "invoice",
+};
 
 export async function GET() {
   const supabase = await createClient();
@@ -49,18 +59,50 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Tipo de agente inválido" }, { status: 400 });
   }
 
-  // Verificar límites del plan
-  const account = await getAccount(user.id);
-  if (!account || account.plan === "none") {
-    return NextResponse.json({ error: "Necesitas un plan activo" }, { status: 403 });
+  // ── Verificar acceso al tipo de agente ─────────────────────────
+  const requiredAddon = AGENT_ADDON_MAP[type];
+
+  if (requiredAddon === null) {
+    // Agente base: requiere plan base activo
+    const baseAccess = await checkBasePlanAccess(user.id);
+    if (!baseAccess.hasAccess) {
+      return NextResponse.json(
+        {
+          error: "Necesitas un plan base activo (Starter, Growth o Enterprise) para crear un agente LeadGen.",
+          required: "base_plan",
+        },
+        { status: 403 }
+      );
+    }
+  } else {
+    // Agente addon: requiere addon específico
+    const addonAccess = await checkAddonAccess(user.id, requiredAddon);
+    if (!addonAccess.hasAccess) {
+      const addonNames: Record<string, string> = {
+        support: "Soporte",
+        content: "Contenido",
+        research: "Research",
+        invoice: "Invoice & Pay",
+      };
+      return NextResponse.json(
+        {
+          error: `Necesitas contratar el addon de ${addonNames[requiredAddon]} para crear este agente.`,
+          required: "addon",
+          addon: requiredAddon,
+        },
+        { status: 403 }
+      );
+    }
   }
 
+  // ── Verificar límite de agentes ────────────────────────────────
+  const account = await getAccount(user.id);
   const agents = await getAgents(user.id);
-  const limit = getPlanAgentsLimit(account.plan);
+  const limit = account ? getPlanAgentsLimit(account.plan) : 0;
 
-  if (agents.length >= limit) {
+  if (limit > 0 && agents.length >= limit) {
     return NextResponse.json(
-      { error: `Tu plan ${account.plan} permite máximo ${limit} agentes. Actualiza tu plan para agregar más.` },
+      { error: `Tu plan permite máximo ${limit} agentes. Actualiza tu plan para agregar más.` },
       { status: 403 }
     );
   }

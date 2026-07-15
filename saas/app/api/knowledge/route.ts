@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const area_id = url.searchParams.get("area_id") || undefined;
 
-  const docs = await listDocs(user.id, area_id);
+  const docs = await listDocs(user.id, { areaId: area_id });
   return NextResponse.json({ docs });
 }
 
@@ -52,6 +52,13 @@ export async function POST(request: Request) {
   // Guardar metadata en DB
   const buffer = Buffer.from(await file.arrayBuffer());
   const filePath = `knowledge/${user.id}/${Date.now()}-${file.name}`;
+
+  // Verificar que el bucket existe
+  const { data: buckets } = await getAdmin().storage.listBuckets();
+  const docBucket = buckets?.find((b: { name: string }) => b.name === "documents");
+  if (!docBucket) {
+    return NextResponse.json({ error: "Bucket 'documents' no existe. Crealo desde Supabase Dashboard > Storage." }, { status: 500 });
+  }
 
   // Subir a Supabase Storage
   const { error: uploadError } = await getAdmin().storage

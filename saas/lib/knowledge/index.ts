@@ -1,23 +1,30 @@
-import { createClient } from "@/lib/supabase/server";
+import { getAdmin } from "@/lib/admin";
 import type { KnowledgeDoc, OcrStatus, KnowledgeContext, OkfEntry } from "./types";
 
-export async function listDocs(userId: string, areaId?: string): Promise<KnowledgeDoc[]> {
-  const supabase = await createClient();
-  let query = supabase
+export async function listDocs(
+  userId: string,
+  opts?: { areaId?: string; agentId?: string; onlyShared?: boolean }
+): Promise<KnowledgeDoc[]> {
+  let query = getAdmin()
     .from("knowledge_docs")
     .select("*")
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
-  if (areaId) query = query.eq("area_id", areaId);
+  if (opts?.agentId) {
+    query = query.eq("agent_id", opts.agentId);
+  } else if (opts?.onlyShared) {
+    query = query.is("agent_id", null);
+  } else if (opts?.areaId) {
+    query = query.eq("area_id", opts.areaId);
+  }
 
   const { data } = await query;
   return (data || []) as KnowledgeDoc[];
 }
 
 export async function getDoc(docId: string): Promise<KnowledgeDoc | null> {
-  const supabase = await createClient();
-  const { data } = await supabase
+  const { data } = await getAdmin()
     .from("knowledge_docs")
     .select("*")
     .eq("id", docId)
@@ -35,8 +42,7 @@ export async function createDoc(
     file_path: string;
   },
 ): Promise<KnowledgeDoc> {
-  const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await getAdmin()
     .from("knowledge_docs")
     .insert({
       user_id: userId,
@@ -49,6 +55,7 @@ export async function createDoc(
     })
     .select()
     .single();
+  if (error) throw error;
   return data as KnowledgeDoc;
 }
 
@@ -58,8 +65,7 @@ export async function updateOcrStatus(
   ocrText?: string,
   okfContent?: Record<string, unknown>,
 ): Promise<void> {
-  const supabase = await createClient();
-  await supabase
+  await getAdmin()
     .from("knowledge_docs")
     .update({
       ocr_status: status,
@@ -70,6 +76,17 @@ export async function updateOcrStatus(
 }
 
 export async function deleteDoc(docId: string): Promise<void> {
-  const supabase = await createClient();
-  await supabase.from("knowledge_docs").delete().eq("id", docId);
+  const doc = await getDoc(docId);
+  if (doc?.file_path) {
+    const { error: storageError } = await getAdmin().storage
+      .from("documents")
+      .remove([doc.file_path]);
+    if (storageError) {
+      console.error("[knowledge] Error eliminando archivo del storage:", storageError.message);
+    }
+  }
+  const { error: dbError } = await getAdmin().from("knowledge_docs").delete().eq("id", docId);
+  if (dbError) {
+    throw new Error(`Error eliminando registro: ${dbError.message}`);
+  }
 }

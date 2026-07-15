@@ -59,7 +59,7 @@ export async function POST(req: Request) {
   }
 
   // 3. Construir contexto desde documentos del usuario
-  const knowledgeContext = await buildKnowledgeContext(user.id, area.id);
+  const knowledgeContext = await buildKnowledgeContext(user.id, { areaId: area.id });
 
   // 4. Analizar con IA (contextualizado al área + documentos del usuario)
   const analyzed = await analyzeLeads(
