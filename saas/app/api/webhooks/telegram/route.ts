@@ -29,12 +29,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // Obtener bot token del usuario
-    const botToken = await getTelegramBotToken(agent.user_id);
-    if (!botToken) {
-      return NextResponse.json({ ok: true });
-    }
-
     // Buscar el agente específico por ID
     const agent = await getAgentById(agentId);
     if (!agent) {
@@ -44,6 +38,12 @@ export async function POST(req: Request) {
     // Verificar que el agente tenga Telegram activo
     const hasChannel = await agentHasChannel(agent.id, "telegram");
     if (!hasChannel) {
+      return NextResponse.json({ ok: true });
+    }
+
+    // Obtener bot token del usuario
+    const botToken = await getTelegramBotToken(agent.user_id);
+    if (!botToken) {
       return NextResponse.json({ ok: true });
     }
 
