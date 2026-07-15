@@ -37,7 +37,11 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const body = await req.json();
-  const { webhookUrl } = body as { webhookUrl?: string };
+  const { agentId } = body as { agentId?: string };
+
+  if (!agentId) {
+    return NextResponse.json({ error: "Falta agentId" }, { status: 400 });
+  }
 
   const { data: integration } = await getAdmin()
     .from("user_integrations")
@@ -56,7 +60,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Bot token no encontrado" }, { status: 400 });
   }
 
-  const url = webhookUrl || `${process.env.NEXT_PUBLIC_APP_URL || "https://tu-dominio.com"}/api/webhooks/telegram`;
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://tu-dominio.com";
+  const url = `${baseUrl}/api/webhooks/telegram?agent_id=${agentId}`;
   const result = await setTelegramWebhook(botToken, url);
 
   if (!result.success) {
