@@ -29,10 +29,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // Obtener bot token de .env
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+    // Obtener bot token del usuario
+    const botToken = await getTelegramBotToken(agent.user_id);
     if (!botToken) {
-      console.error("[telegram] TELEGRAM_BOT_TOKEN no configurado");
       return NextResponse.json({ ok: true });
     }
 
@@ -101,6 +100,18 @@ async function getAgentById(agentId: string) {
 
   if (!data || data.status !== "active") return null;
   return data;
+}
+
+async function getTelegramBotToken(userId: string) {
+  const { data } = await getAdmin()
+    .from("user_integrations")
+    .select("credentials")
+    .eq("user_id", userId)
+    .eq("provider", "telegram")
+    .eq("status", "active")
+    .single();
+
+  return (data?.credentials as { bot_token: string })?.bot_token || null;
 }
 
 async function agentHasChannel(agentId: string, channel: string) {
