@@ -46,11 +46,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    // Obtener credenciales de WhatsApp de .env
-    const phone_number_id = process.env.WHATSAPP_PHONE_NUMBER_ID;
-    const access_token = process.env.WHATSAPP_ACCESS_TOKEN;
-    if (!phone_number_id || !access_token) {
-      console.error("[whatsapp] WHATSAPP_PHONE_NUMBER_ID o WHATSAPP_ACCESS_TOKEN no configurado");
+    // Obtener credenciales de WhatsApp del usuario (vía integraciones)
+    const whatsappCreds = await getWhatsAppCredentials(agent.user_id);
+    if (!whatsappCreds) {
       return NextResponse.json({ ok: true });
     }
 
@@ -99,7 +97,7 @@ export async function POST(req: Request) {
     await saveMessage(conversation.id, "assistant", result.output);
 
     // Enviar respuesta por WhatsApp
-    await sendWhatsAppMessage(msg.from, result.output, { phone_number_id, access_token });
+    await sendWhatsAppMessage(msg.from, result.output, whatsappCreds);
 
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -119,6 +117,20 @@ async function getAgentById(agentId: string) {
 
   if (!data || data.status !== "active") return null;
   return data;
+}
+
+async function getWhatsAppCredentials(userId: string) {
+  const { data } = await getAdmin()
+    .from("user_integrations")
+    .select("credentials")
+    .eq("user_id", userId)
+    .eq("provider", "whatsapp")
+    .eq("status", "active")
+    .single();
+
+  const creds = data?.credentials as { phone_number_id: string; access_token: string } | undefined;
+  if (!creds?.phone_number_id || !creds?.access_token) return null;
+  return creds;
 }
 
 async function agentHasChannel(agentId: string, channel: string) {
