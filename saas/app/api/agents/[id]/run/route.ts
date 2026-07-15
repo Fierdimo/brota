@@ -32,10 +32,11 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   const body = await req.json();
-  const { message, vars, isTest } = body as {
+  const { message, vars, isTest, userMessageCount } = body as {
     message?: string;
     vars?: Record<string, string>;
     isTest?: boolean;
+    userMessageCount?: number;
   };
 
   // Construir variables por defecto desde agent config + area
@@ -56,7 +57,7 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   try {
-    const result = await runAgent(id, user.id, agent.type, defaultVars, message, { isTest });
+    const result = await runAgent(id, user.id, agent.type, defaultVars, message, { isTest, userMessageCount });
     return NextResponse.json({
       output: result.output,
       tokens: result.tokens,
@@ -65,6 +66,7 @@ export async function POST(req: Request, { params }: Params) {
       credits_remaining: result.creditsRemaining,
       is_test: isTest ?? false,
       ticket_created: result.ticketCreated ?? false,
+      ticket_type: result.ticketType ?? null,
     });
   } catch (error) {
     return NextResponse.json(

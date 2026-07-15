@@ -78,7 +78,7 @@ const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string }> = {
 // Agentes que NO muestran tab de conversaciones por defecto
 const HIDE_CONVERSATIONS: AgentType[] = ["leadgen", "research"];
 
-type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels";
+type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels" | "tickets";
 
 const INPUT_STYLE: React.CSSProperties = {
   width: "100%", padding: 10, background: "#0d1020",
@@ -309,7 +309,8 @@ function PromptTab({ agentId, agentType, config, onConfigChange }: {
     setSaving(true);
     setMessage("");
     try {
-      const res = await fetch(`/api/agents/${agentId}/prompt`, {
+      // Guardar prompt (sub_prompt + user_prompt_template)
+      const promptRes = await fetch(`/api/agents/${agentId}/prompt`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -317,10 +318,20 @@ function PromptTab({ agentId, agentType, config, onConfigChange }: {
           user_prompt_template: prompt.user_prompt_template,
         }),
       });
-      if (res.ok) setMessage("Guardado correctamente");
-      else {
-        const data = await res.json();
-        setMessage(data.error || "Error al guardar");
+
+      // Guardar config (variables del agente)
+      const configRes = await fetch(`/api/agents/${agentId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config }),
+      });
+
+      if (promptRes.ok && configRes.ok) {
+        setMessage("Guardado correctamente");
+      } else {
+        const promptData = await promptRes.json();
+        const configData = await configRes.json();
+        setMessage(promptData.error || configData.error || "Error al guardar");
       }
     } catch {
       setMessage("Error de conexión");
@@ -727,6 +738,175 @@ function DocumentsTab({ agentId }: { agentId: string }) {
   );
 }
 
+// ── Tab: Tickets ──────────────────────────────────────────────
+
+function TicketsTab({ agentId }: { agentId: string }) {
+  const [tickets, setTickets] = useState<{
+    id: string;
+    customer_name: string | null;
+    customer_message: string;
+    agent_summary: string | null;
+    conversation_history: Array<{ role: "user" | "assistant"; content: string }> | null;
+    status: "pending" | "contacted" | "closed";
+    notes: string | null;
+    created_at: string;
+    contacted_at: string | null;
+    closed_at: string | null;
+  }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState<string>("pending");
+  const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
+
+  async function loadTickets() {
+    try {
+      const res = await fetch(`/api/support-tickets?agent_id=${agentId}&status=${filter}`);
+      const data = await res.json();
+      setTickets(data.tickets || []);
+    } catch { /* ignore */ }
+    setLoading(false);
+  }
+
+  useEffect(() => { loadTickets(); }, [agentId, filter]);
+
+  async function updateTicket(ticketId: string, status: "contacted" | "closed") {
+    await fetch("/api/support-tickets", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket_id: ticketId, status }),
+    });
+    loadTickets();
+  }
+
+  const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
+    pending: { label: "Pendiente", color: "#f59e0b", bg: "#f59e0b20" },
+    contacted: { label: "Contactado", color: "#3b82f6", bg: "#3b82f620" },
+    closed: { label: "Cerrado", color: "#22c55e", bg: "#22c55e20" },
+  };
+
+  if (loading) return <p className="muted">Cargando tickets...</p>;
+
+  return (
+    <div>
+      <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
+        Tickets de clientes que necesitan atención humana.
+      </p>
+
+      {/* Filtros */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        {["pending", "contacted", "closed"].map((status) => (
+          <button
+            key={status}
+            className="btn btn-ghost"
+            onClick={() => setFilter(status)}
+            style={{
+              padding: "4px 12px", fontSize: 12,
+              background: filter === status ? STATUS_CONFIG[status].bg : "transparent",
+              color: filter === status ? STATUS_CONFIG[status].color : "var(--muted)",
+              border: `1px solid ${filter === status ? STATUS_CONFIG[status].color : "var(--line)"}`,
+            }}
+          >
+            {STATUS_CONFIG[status].label}
+          </button>
+        ))}
+      </div>
+
+      {/* Lista de tickets */}
+      {tickets.length === 0 ? (
+        <p className="muted" style={{ fontSize: 13 }}>No hay tickets {filter === "pending" ? "pendientes" : filter === "contacted" ? "contactados" : "cerrados"}.</p>
+      ) : (
+        <div style={{ display: "grid", gap: 8 }}>
+          {tickets.map((ticket) => (
+            <div key={ticket.id} style={{
+              padding: 12, background: "#0d1020", borderRadius: 8,
+              border: `1px solid ${STATUS_CONFIG[ticket.status].color}30`,
+            }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+                <div>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>
+                    {ticket.customer_name || "Cliente anónimo"}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                    {new Date(ticket.created_at).toLocaleString("es-CO")}
+                  </div>
+                </div>
+                <span style={{
+                  fontSize: 11, padding: "2px 8px", borderRadius: 4,
+                  background: STATUS_CONFIG[ticket.status].bg,
+                  color: STATUS_CONFIG[ticket.status].color,
+                }}>
+                  {STATUS_CONFIG[ticket.status].label}
+                </span>
+              </div>
+
+              <div style={{ fontSize: 13, marginBottom: 8, lineHeight: 1.5 }}>
+                {ticket.customer_message}
+              </div>
+
+              {ticket.agent_summary && (
+                <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8, fontStyle: "italic" }}>
+                  Resumen: {ticket.agent_summary}
+                </div>
+              )}
+
+              {/* Historial de conversación expandible */}
+              {ticket.conversation_history && ticket.conversation_history.length > 0 && (
+                <div style={{ marginBottom: 8 }}>
+                  <button
+                    onClick={() => setExpandedTicket(expandedTicket === ticket.id ? null : ticket.id)}
+                    style={{
+                      fontSize: 12, color: "#3b82f6", background: "none",
+                      border: "none", cursor: "pointer", padding: 0,
+                    }}
+                  >
+                    {expandedTicket === ticket.id ? "▼ Ocultar conversación" : "▶ Ver conversación completa"}
+                  </button>
+                  {expandedTicket === ticket.id && (
+                    <div style={{
+                      marginTop: 8, padding: 10, background: "#0a0d18",
+                      borderRadius: 6, fontSize: 12, maxHeight: 300, overflow: "auto",
+                    }}>
+                      {ticket.conversation_history.map((msg, i) => (
+                        <div key={i} style={{
+                          marginBottom: 6, paddingBottom: 6,
+                          borderBottom: i < (ticket.conversation_history?.length ?? 0) - 1 ? "1px solid #1a1d2e" : "none",
+                        }}>
+                          <span style={{ fontWeight: 600, color: msg.role === "user" ? "#60a5fa" : "#a78bfa" }}>
+                            {msg.role === "user" ? "Cliente" : "Agente"}:
+                          </span>
+                          <span style={{ marginLeft: 6 }}>{msg.content}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {ticket.status === "pending" && (
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => updateTicket(ticket.id, "contacted")}
+                    style={{ fontSize: 11, padding: "4px 10px" }}
+                  >
+                    Contactado
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    onClick={() => updateTicket(ticket.id, "closed")}
+                    style={{ fontSize: 11, padding: "4px 10px", color: "#22c55e" }}
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Tab: Conversations ────────────────────────────────────────
 
 function ConversationsTab({ agentId }: { agentId: string }) {
@@ -795,7 +975,7 @@ function ConversationsTab({ agentId }: { agentId: string }) {
 // ── Tab: Test Chat ───────────────────────────────────────────
 
 function TestTab({ agentId, agentName }: { agentId: string; agentName: string }) {
-  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string; tokens?: number }[]>([]);
+  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string; tokens?: number; ticketCreated?: boolean; ticketType?: string }[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [testUsage, setTestUsage] = useState<TestUsage | null>(null);
@@ -821,11 +1001,14 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
     setSending(true);
     setError("");
 
+    // Contar mensajes del usuario en esta sesión de test
+    const userMsgCount = messages.filter((m) => m.role === "user").length + 1;
+
     try {
       const res = await fetch(`/api/agents/${agentId}/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, isTest: true }),
+        body: JSON.stringify({ message: msg, isTest: true, userMessageCount: userMsgCount }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Error ejecutando");
@@ -834,6 +1017,8 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
         role: "assistant",
         content: data.output,
         tokens: data.tokens,
+        ticketCreated: data.ticket_created,
+        ticketType: data.ticket_type,
       }]);
 
       if (data.is_test) {
@@ -883,6 +1068,15 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
             }}>
               {m.content}
             </div>
+            {m.ticketCreated && (
+              <div style={{
+                fontSize: 11, padding: "4px 8px", borderRadius: 4,
+                background: "#1c3b1c", color: "#22c55e",
+                marginTop: 4, display: "inline-block",
+              }}>
+                ✓ Ticket creado ({m.ticketType === "complaint" ? "queja" : m.ticketType === "bug_report" ? "problema" : m.ticketType === "help_request" ? "ayuda" : "solicitud"})
+              </div>
+            )}
             {m.tokens !== undefined && (
               <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
                 {m.tokens} tokens
@@ -1046,6 +1240,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
     { key: "channels", label: "Canales", show: true },
     { key: "test", label: "Probar", show: true },
     { key: "conversations", label: "Conversaciones", show: showConversations },
+    { key: "tickets", label: "Tickets", show: agent.type === "support" },
   ].filter((t) => t.show);
 
   return (
@@ -1205,6 +1400,13 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
         <div className="card" style={{ padding: 20 }}>
           <h2 style={{ fontSize: 16, marginBottom: 16 }}>Conversaciones</h2>
           <ConversationsTab agentId={id} />
+        </div>
+      )}
+
+      {activeTab === "tickets" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Tickets de Soporte</h2>
+          <TicketsTab agentId={id} />
         </div>
       )}
     </div>

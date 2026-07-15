@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getTicketsByUser, updateTicket, countPendingTickets } from "@/lib/support-tickets";
+import { getTicketsByUser, getTicketsByAgent, updateTicket, countPendingTickets } from "@/lib/support-tickets";
 
 // GET: listar tickets del usuario
 export async function GET(req: Request) {
@@ -11,11 +11,16 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const status = searchParams.get("status") || undefined;
   const limit = searchParams.get("limit") ? Number(searchParams.get("limit")) : 50;
+  const agentId = searchParams.get("agent_id") || undefined;
 
-  const [tickets, pendingCount] = await Promise.all([
-    getTicketsByUser(user.id, { status, limit }),
-    countPendingTickets(user.id),
-  ]);
+  let tickets;
+  if (agentId) {
+    tickets = await getTicketsByAgent(agentId, { status, limit });
+  } else {
+    tickets = await getTicketsByUser(user.id, { status, limit });
+  }
+
+  const pendingCount = await countPendingTickets(user.id);
 
   return NextResponse.json({ tickets, pendingCount });
 }

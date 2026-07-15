@@ -31,6 +31,21 @@ export async function GET(_req: Request, { params }: Params) {
   const template = DEFAULT_PROMPTS[agent.type];
   const basePrompt = template?.system_prompt || "";
 
+  // Auto-migrar prompt de soporte: si el system_prompt NO empieza con el template actual,
+  // significa que está desactualizado. Reconstruir con el template nuevo + sub_prompt viejo.
+  if (prompt && agent.type === "support" && basePrompt && !prompt.system_prompt.startsWith(basePrompt)) {
+    // Extraer sub_prompt viejo (todo lo que esté después del viejo base)
+    const oldBaseMatch = prompt.system_prompt.match(/^[\s\S]*?(?=## Manejo de tickets|## Configuración|$)/);
+    let oldSubPrompt = "";
+    const configIdx = prompt.system_prompt.indexOf("## Configuración adicional del agente");
+    if (configIdx >= 0) {
+      oldSubPrompt = prompt.system_prompt.slice(configIdx + "## Configuración adicional del agente".length).trim();
+    }
+    const newSystemPrompt = `${basePrompt}${oldSubPrompt ? `\n\n## Configuración adicional del agente\n\n${oldSubPrompt}` : ""}`.trim();
+    await upsertAgentPrompt(id, { system_prompt: newSystemPrompt });
+    prompt = { ...prompt, system_prompt: newSystemPrompt };
+  }
+
   // Extraer sub-prompt: si el system_prompt empieza con el base, el resto es sub-prompt
   let subPrompt = "";
   if (prompt.system_prompt.startsWith(basePrompt)) {

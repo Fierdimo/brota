@@ -3,7 +3,14 @@ import { getAgentPrompt, renderTemplate } from "@/lib/prompts";
 import { incrementAgentUsage } from "@/lib/agents";
 import { buildKnowledgeContext, injectIntoSystemPrompt } from "@/lib/knowledge/inject";
 import { deductCredits, getCreditBalance, CREDIT_COSTS, type OperationType } from "@/lib/subscriptions";
-import { shouldEscalateToHuman, createEscalationTicket, notifyOwnerOfTicket } from "@/lib/support-tickets";
+import {
+  shouldEscalateToHuman,
+  createEscalationTicket,
+  notifyOwnerOfTicket,
+  classifyTicketIntent,
+  generateTicketConfirmation,
+  type TicketType,
+} from "@/lib/support-tickets";
 
 // ── Memoria por conversación ──────────────────────────────────
 
@@ -109,8 +116,8 @@ export async function runAgent(
   type: string,
   vars: Record<string, string>,
   userMessage?: string,
-  options?: { isTest?: boolean; conversationId?: string }
-): Promise<{ output: string; tokens: number; cost: number; creditsUsed: number; creditsRemaining: number }> {
+  options?: { isTest?: boolean; conversationId?: string; userMessageCount?: number }
+): Promise<{ output: string; tokens: number; cost: number; creditsUsed: number; creditsRemaining: number; ticketCreated: boolean; ticketType?: TicketType }> {
   const isTest = options?.isTest ?? false;
 
   // 0. Verificar créditos (skip en modo test, pero limitar tokens)
@@ -215,20 +222,77 @@ export async function runAgent(
       })
       .eq("id", job.id);
 
-    // 10. Detectar escalación a humano (solo para agente de soporte)
+    // 10. Detectar intención de ticket (solo para agente de soporte)
     let ticketCreated = false;
-    if (type === "support" && !isTest && shouldEscalateToHuman(response.text)) {
-      try {
-        const ticket = await createEscalationTicket({
-          agentId,
-          userId,
-          customerMessage: userMessage || "",
-          agentResponse: response.text,
-        });
-        await notifyOwnerOfTicket(ticket);
-        ticketCreated = true;
-      } catch (ticketError) {
-        console.error("[runtime] Error creando ticket de escalación:", ticketError);
+    let ticketType: TicketType | undefined;
+
+    if (type === "support" && userMessage) {
+      // SOLO crear ticket si el agente indica que va a escalar
+      const agentWantsEscalation = shouldEscalateToHuman(response.text);
+
+      if (agentWantsEscalation) {
+        try {
+          // Obtener historial y conteo de mensajes
+          let conversationHistory: Array<{ role: "user" | "assistant"; content: string }> = [];
+          let userMessageCount = 0;
+
+          if (isTest) {
+            // En test: usar el conteo enviado desde el cliente
+            userMessageCount = options?.userMessageCount ?? 0;
+          } else if (options?.conversationId) {
+            // En producción: contar desde la DB
+            const { data: msgs } = await getAdmin()
+              .from("messages")
+              .select("role, content")
+              .eq("conversation_id", options.conversationId)
+              .order("created_at", { ascending: true });
+            if (msgs) {
+              conversationHistory = msgs.map((m: { role: string; content: string }) => ({
+                role: m.role === "user" ? "user" as const : "assistant" as const,
+                content: m.content,
+              }));
+              userMessageCount = msgs.filter((m: { role: string }) => m.role === "user").length;
+            }
+          }
+
+          // REGLA: Siempre requerir al menos 2 mensajes del usuario antes de crear ticket.
+          if (userMessageCount < 2) {
+            // No crear ticket
+            ticketCreated = false;
+          } else {
+            // Verificar que tengamos info de contacto (nombre, email o teléfono)
+            const allText = conversationHistory.map(m => m.content).join(" ") + " " + userMessage;
+            const hasContactInfo =
+              /[a-zA-Záéíóúñ]{3,}/.test(allText) || // nombre propio (3+ letras)
+              /[\w.-]+@[\w.-]+\.\w+/.test(allText) || // email
+              /[\d\s\-+()]{7,}/.test(allText); // teléfono (7+ dígitos)
+
+            if (!hasContactInfo) {
+              // No hay info de contacto, no crear ticket
+              ticketCreated = false;
+            } else {
+              ticketType = classifyTicketIntent(userMessage);
+
+              const ticket = await createEscalationTicket({
+                agentId,
+                userId,
+                customerMessage: userMessage,
+                agentResponse: response.text,
+                conversationHistory: conversationHistory.length > 0 ? conversationHistory : undefined,
+              });
+              await notifyOwnerOfTicket(ticket);
+              ticketCreated = true;
+            }
+          }
+
+          // Si el agente no respondió con confirmación de ticket, agregarla
+          if (ticketCreated && ticketType && !response.text.toLowerCase().includes("ticket") && !response.text.toLowerCase().includes("registrado")) {
+            const confirmation = generateTicketConfirmation(ticketType, userMessage);
+            response.text = `${confirmation}\n\n${response.text}`;
+          }
+        } catch (ticketError) {
+          console.error("[runtime] Error creando ticket de escalación:", ticketError);
+        }
       }
     }
 
@@ -244,6 +308,7 @@ export async function runAgent(
       creditsUsed,
       creditsRemaining,
       ticketCreated,
+      ticketType,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : "Error desconocido";
@@ -263,12 +328,15 @@ export async function runAgent(
 
 // ── LLM call ─────────────────────────────────────────────────
 
+const OVERLOADED_MESSAGE = "En este momento estamos experimentando alta demanda. Tu mensaje ha sido recibido y te responderemos en breve. ¡Gracias por tu paciencia!";
+
 async function callLLM(
   model: string,
   systemPrompt: string,
   userPrompt: string,
   temperature: number,
-  maxTokens?: number
+  maxTokens?: number,
+  retries = 3,
 ): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
   const apiKey = process.env.MOONSHOT_API_KEY;
   if (!apiKey) throw new Error("MOONSHOT_API_KEY no configurada");
@@ -283,29 +351,51 @@ async function callLLM(
   };
   if (maxTokens) body.max_tokens = maxTokens;
 
-  const res = await fetch("https://api.moonshot.ai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const res = await fetch("https://api.moonshot.ai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
 
-  if (!res.ok) {
+    if (res.ok) {
+      const data = await res.json();
+      const choice = data.choices?.[0];
+      if (!choice?.message?.content) throw new Error("Respuesta vacía del LLM");
+
+      return {
+        text: choice.message.content,
+        inputTokens: data.usage?.prompt_tokens || 0,
+        outputTokens: data.usage?.completion_tokens || 0,
+      };
+    }
+
+    // Si es 429 o 503, reintentar con backoff
+    if ((res.status === 429 || res.status === 503) && attempt < retries) {
+      const delay = Math.pow(2, attempt) * 1000;
+      console.log(`[runtime] LLM ${res.status}, retry ${attempt + 1}/${retries} en ${delay}ms`);
+      await new Promise((r) => setTimeout(r, delay));
+      continue;
+    }
+
+    // Si agotó reintentos o es otro error, devolver mensaje amigable para 429/503
+    if (res.status === 429 || res.status === 503) {
+      console.error(`[runtime] LLM sobrecargado después de ${retries} reintentos`);
+      return {
+        text: OVERLOADED_MESSAGE,
+        inputTokens: 0,
+        outputTokens: 0,
+      };
+    }
+
     const err = await res.text();
     throw new Error(`LLM API error ${res.status}: ${err}`);
   }
 
-  const data = await res.json();
-  const choice = data.choices?.[0];
-  if (!choice?.message?.content) throw new Error("Respuesta vacía del LLM");
-
-  return {
-    text: choice.message.content,
-    inputTokens: data.usage?.prompt_tokens || 0,
-    outputTokens: data.usage?.completion_tokens || 0,
-  };
+  throw new Error("LLM API error desconocido");
 }
 
 // ── Obtener jobs de un agente ─────────────────────────────────
