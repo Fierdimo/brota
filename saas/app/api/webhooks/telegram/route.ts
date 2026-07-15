@@ -150,7 +150,7 @@ async function getOrCreateConversation(
   channel: string,
   channelId: string
 ) {
-  const { data: existing } = await getAdmin()
+  const { data: existing, error: existingError } = await getAdmin()
     .from("conversations")
     .select("id")
     .eq("agent_id", agentId)
@@ -158,9 +158,13 @@ async function getOrCreateConversation(
     .eq("channel_id", channelId)
     .single();
 
+  if (existingError && existingError.code !== "PGRST116") {
+    console.log(`[telegram] Error finding conversation:`, existingError);
+  }
+
   if (existing) return existing;
 
-  const { data: created } = await getAdmin()
+  const { data: created, error: createError } = await getAdmin()
     .from("conversations")
     .insert({
       user_id: userId,
@@ -170,6 +174,11 @@ async function getOrCreateConversation(
     })
     .select("id")
     .single();
+
+  if (createError) {
+    console.log(`[telegram] Error creating conversation:`, createError);
+    return null;
+  }
 
   return created;
 }
