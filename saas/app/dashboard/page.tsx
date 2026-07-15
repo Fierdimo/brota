@@ -47,6 +47,15 @@ type CreditBalance = {
   agentType: string;
 };
 
+type TokenPack = {
+  key: string;
+  name: string;
+  credits: number;
+  priceFormatted: string;
+  perCredit: number;
+  savings?: string;
+};
+
 type SupportTicket = {
   id: string;
   agent_id: string;
@@ -89,14 +98,17 @@ export default function DashboardPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [pendingTickets, setPendingTickets] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [tokenPacks, setTokenPacks] = useState<TokenPack[]>([]);
+  const [buyingTokens, setBuyingTokens] = useState<string | null>(null);
 
   async function load() {
-    const [agentsRes, accountRes, subsRes, creditsRes, ticketsRes] = await Promise.all([
+    const [agentsRes, accountRes, subsRes, creditsRes, ticketsRes, packsRes] = await Promise.all([
       fetch("/api/agents"),
       fetch("/api/me"),
       fetch("/api/subscriptions"),
       fetch("/api/credit-balances"),
       fetch("/api/support-tickets?status=pending&limit=10"),
+      fetch("/api/tokens/packs"),
     ]);
 
     const agentsData = await agentsRes.json();
@@ -104,6 +116,7 @@ export default function DashboardPage() {
     const subsData = await subsRes.json();
     const creditsData = await creditsRes.json();
     const ticketsData = await ticketsRes.json();
+    const packsData = await packsRes.json();
 
     setAgents(agentsData.agents || []);
     setStats(agentsData.stats || null);
@@ -112,6 +125,7 @@ export default function DashboardPage() {
     setCreditBalances(creditsData.balances || []);
     setTickets(ticketsData.tickets || []);
     setPendingTickets(ticketsData.pendingCount || 0);
+    setTokenPacks(packsData.packs || []);
     setLoading(false);
   }
 
@@ -123,6 +137,31 @@ export default function DashboardPage() {
     const res = await fetch("/api/portal", { method: "POST" });
     const data = await res.json();
     if (data.url) window.location.href = data.url;
+  }
+
+  async function buyTokens(packKey: string, subscriptionId: string | null) {
+    if (!subscriptionId) {
+      alert("Necesitás una suscripción activa para comprar créditos adicionales.");
+      return;
+    }
+    setBuyingTokens(packKey);
+    try {
+      const res = await fetch("/api/tokens", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pack: packKey, subscription_id: subscriptionId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Error al procesar la compra");
+        setBuyingTokens(null);
+        return;
+      }
+      window.location.href = data.url;
+    } catch {
+      alert("Error de conexión");
+      setBuyingTokens(null);
+    }
   }
 
   // ── Derivar estado de suscripción ──────────────────────────────
@@ -319,11 +358,25 @@ export default function DashboardPage() {
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 2 }}>
                       <span className="muted">{cb.remaining.toLocaleString()} restantes</span>
-                      {cb.percentage > 80 && (
-                        <a href="/planes" style={{ color: "#ef4444", textDecoration: "none", fontWeight: 600 }}>
-                          Upgrade
-                        </a>
-                      )}
+                      <div style={{ display: "flex", gap: 8 }}>
+                        {cb.subscriptionId && (
+                          <button
+                            onClick={() => buyTokens("tokens_10k", cb.subscriptionId)}
+                            disabled={buyingTokens !== null}
+                            style={{
+                              background: "none", border: "none", color: "#3b82f6",
+                              cursor: "pointer", fontSize: 11, fontWeight: 600, padding: 0,
+                            }}
+                          >
+                            {buyingTokens === "tokens_10k" ? "Comprando..." : "Comprar +10k"}
+                          </button>
+                        )}
+                        {cb.percentage > 80 && (
+                          <a href="/planes" style={{ color: "#ef4444", textDecoration: "none", fontWeight: 600 }}>
+                            Upgrade
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );

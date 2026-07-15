@@ -1,6 +1,7 @@
 export type PlanKey = "starter" | "growth" | "enterprise";
 export type AddonKey = "support" | "content" | "research" | "invoice";
 export type AnyPlan = PlanKey | AddonKey;
+export type TokenPackKey = "tokens_10k" | "tokens_50k" | "tokens_100k";
 
 // Todos los productos
 export type ProductType = "base" | "addon";
@@ -97,6 +98,61 @@ export function isAddon(x: unknown): x is AddonKey {
 
 export function isAnyPlan(x: unknown): x is AnyPlan {
   return isPlan(x) || isAddon(x);
+}
+
+// ── Token Packs (compra adicional de créditos) ───────────────
+
+export type TokenPack = {
+  key: TokenPackKey;
+  name: string;
+  credits: number;
+  price: number; // cents
+  priceFormatted: string;
+  perCredit: number; // cents per credit
+  savings?: string; // e.g. "20% off"
+};
+
+export const TOKEN_PACKS: TokenPack[] = [
+  {
+    key: "tokens_10k",
+    name: "10,000 créditos",
+    credits: 10_000,
+    price: 1000, // $10
+    priceFormatted: "$10",
+    perCredit: 0.1,
+  },
+  {
+    key: "tokens_50k",
+    name: "50,000 créditos",
+    credits: 50_000,
+    price: 4000, // $40
+    priceFormatted: "$40",
+    perCredit: 0.08,
+    savings: "20% off",
+  },
+  {
+    key: "tokens_100k",
+    name: "100,000 créditos",
+    credits: 100_000,
+    price: 7000, // $70
+    priceFormatted: "$70",
+    perCredit: 0.07,
+    savings: "30% off",
+  },
+];
+
+export function getTokenPack(key: TokenPackKey): TokenPack | undefined {
+  return TOKEN_PACKS.find((p) => p.key === key);
+}
+
+// Server-only: resolve Stripe price ID for token pack
+export function tokenPackPriceId(pack: TokenPackKey): string | null {
+  const map: Record<TokenPackKey, string | undefined> = {
+    tokens_10k: process.env.STRIPE_PRICE_TOKENS_10K,
+    tokens_50k: process.env.STRIPE_PRICE_TOKENS_50K,
+    tokens_100k: process.env.STRIPE_PRICE_TOKENS_100K,
+  };
+  return map[pack] ?? null;
 }
 
 // Solo servidor: resuelve el price ID desde env.

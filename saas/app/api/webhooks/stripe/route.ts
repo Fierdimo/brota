@@ -51,6 +51,28 @@ export async function POST(req: Request) {
             stripe_customer_id: customerId,
           });
         }
+
+        // Handle token pack purchase
+        const tokenPack = s.metadata?.token_pack;
+        const subscriptionId = s.metadata?.subscription_id;
+        const creditsAdded = s.metadata?.credits_added;
+
+        if (tokenPack && subscriptionId && creditsAdded && userId) {
+          // Record the credit purchase
+          await getAdmin()
+            .from("credit_purchases")
+            .insert({
+              user_id: userId,
+              subscription_id: subscriptionId,
+              credits_added: parseInt(creditsAdded, 10),
+              amount_paid_cents: s.amount_total || 0,
+              stripe_session_id: s.id,
+              stripe_payment_intent_id: s.payment_intent as string || null,
+              status: "completed",
+            });
+
+          console.log(`[webhook] Token purchase completed: ${tokenPack} (${creditsAdded} credits) for user ${userId}`);
+        }
         break;
       }
 
