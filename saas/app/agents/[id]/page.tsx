@@ -1157,20 +1157,32 @@ function ChannelsTab({ agentId }: { agentId: string }) {
   const [tgWebhook, setTgWebhook] = useState<{ url: string; pendingUpdateCount: number } | null>(null);
   const [tgWebhookLoading, setTgWebhookLoading] = useState(false);
 
+  // WhatsApp line request
+  const [waRequestLoading, setWaRequestLoading] = useState(false);
+  const [waRequestStatus, setWaRequestStatus] = useState<string | null>(null);
+
   // Cargar datos
   useEffect(() => {
     Promise.all([
       fetch("/api/integrations").then(r => r.json()),
       fetch(`/api/agents/${agentId}/channels`).then(r => r.json()),
-    ]).then(([intData, chData]) => {
+      fetch("/api/whatsapp-line").then(r => r.json()),
+    ]).then(([intData, chData, waData]) => {
       setIntegrations(intData.integrations || []);
       setChannels(chData.channels || []);
+
+      // Check for pending WhatsApp line request
+      const pendingRequest = (waData.requests || []).find((r: any) => r.status === "pending");
+      if (pendingRequest) {
+        setWaRequestStatus("pending");
+      }
 
       // Precargar credenciales existentes
       for (const int of intData.integrations || []) {
         if (int.provider === "telegram") {
           setTgToken(int.config?.bot_token || "");
-        } else if (int.provider === "whatsapp") {
+        } else if (int.provider === "whatsapp" && !int.platform_provided) {
+          // Only load user-provided credentials, not platform-provided
           setWaPhone(int.config?.phone_number_id || "");
           setWaToken(int.config?.access_token || "");
         }
@@ -1238,6 +1250,26 @@ function ChannelsTab({ agentId }: { agentId: string }) {
       setMessage(e instanceof Error ? e.message : "Error");
     }
     setSaving(null);
+  }
+
+  // Solicitar línea de WhatsApp de la plataforma
+  async function requestWhatsAppLine() {
+    setWaRequestLoading(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/whatsapp-line", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agent_id: agentId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Error al solicitar línea");
+      setWaRequestStatus("pending");
+      setMessage("Solicitud enviada. El administrador procesará tu solicitud.");
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Error");
+    }
+    setWaRequestLoading(false);
   }
 
   // Configurar webhook de Telegram
@@ -1397,28 +1429,75 @@ function ChannelsTab({ agentId }: { agentId: string }) {
 
               {ch.key === "whatsapp" && isAvailable && (
                 <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
-                  <input
-                    type="text"
-                    placeholder="Phone Number ID (de Meta Business)"
-                    value={waPhone}
-                    onChange={(e) => setWaPhone(e.target.value)}
-                    style={INPUT_STYLE}
-                  />
-                  <input
-                    type="password"
-                    placeholder="Access Token (de Meta Business)"
-                    value={waToken}
-                    onChange={(e) => setWaToken(e.target.value)}
-                    style={INPUT_STYLE}
-                  />
-                  <button
-                    className="btn"
-                    onClick={saveWhatsApp}
-                    disabled={saving === "whatsapp" || !waPhone || !waToken}
-                    style={{ fontSize: 12, padding: "6px 12px" }}
-                  >
-                    {saving === "whatsapp" ? "Guardando..." : "Guardar credenciales"}
-                  </button>
+                  {/* Check if user has platform-provided WhatsApp */}
+                  {integration?.platform_provided ? (
+                    <div style={{ padding: 10, background: "#1c3b1c", borderRadius: 6, fontSize: 12 }}>
+                      <div style={{ color: "#22c55e", fontWeight: 600, marginBottom: 4 }}>
+                        ✓ Línea de WhatsApp activa
+                      </div>
+                      <div style={{ color: "var(--muted)", fontSize: 11 }}>
+                        Línea proporcionada por la plataforma. No se muestran las credenciales por seguridad.
+                      </div>
+                    </div>
+                  ) : waRequestStatus === "pending" ? (
+                    <div style={{ padding: 10, background: "#78350f", borderRadius: 6, fontSize: 12 }}>
+                      <div style={{ color: "#fbbf24", fontWeight: 600, marginBottom: 4 }}>
+                        ⏳ Solicitud pendiente
+                      </div>
+                      <div style={{ color: "#fde68a", fontSize: 11 }}>
+                        Tu solicitud de línea está siendo procesada por el administrador.
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Option 1: Request platform line */}
+                      <div style={{ padding: 10, background: "#1e3a5f", borderRadius: 6, fontSize: 12 }}>
+                        <div style={{ color: "#60a5fa", fontWeight: 600, marginBottom: 4 }}>
+                          ¿No tenés credenciales de WhatsApp?
+                        </div>
+                        <div style={{ color: "var(--muted)", fontSize: 11, marginBottom: 8 }}>
+                          Solicitá una línea proporcionada por la plataforma. Costo adicional de créditos por uso.
+                        </div>
+                        <button
+                          className="btn"
+                          onClick={requestWhatsAppLine}
+                          disabled={waRequestLoading}
+                          style={{ fontSize: 11, padding: "6px 12px", background: "#3b82f6" }}
+                        >
+                          {waRequestLoading ? "Enviando..." : "Solicitar línea de WhatsApp"}
+                        </button>
+                      </div>
+
+                      {/* Option 2: Add own credentials */}
+                      <div style={{ borderTop: "1px solid var(--line)", paddingTop: 8, marginTop: 4 }}>
+                        <div style={{ fontSize: 11, color: "var(--muted)", marginBottom: 6 }}>
+                          O agregá tus propias credenciales (no tenés costo de créditos extra):
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="Phone Number ID (de Meta Business)"
+                          value={waPhone}
+                          onChange={(e) => setWaPhone(e.target.value)}
+                          style={INPUT_STYLE}
+                        />
+                        <input
+                          type="password"
+                          placeholder="Access Token (de Meta Business)"
+                          value={waToken}
+                          onChange={(e) => setWaToken(e.target.value)}
+                          style={{ ...INPUT_STYLE, marginTop: 8 }}
+                        />
+                        <button
+                          className="btn"
+                          onClick={saveWhatsApp}
+                          disabled={saving === "whatsapp" || !waPhone || !waToken}
+                          style={{ fontSize: 12, padding: "6px 12px", marginTop: 8 }}
+                        >
+                          {saving === "whatsapp" ? "Guardando..." : "Guardar credenciales"}
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 

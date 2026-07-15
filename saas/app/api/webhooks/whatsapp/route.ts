@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { runAgent } from "@/lib/runtime";
+import { deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
 import {
   verifyWhatsAppWebhook,
   parseWhatsAppMessage,
@@ -8,6 +9,9 @@ import {
 } from "@/lib/channels/whatsapp";
 
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || "growth-plan-verify";
+
+// Extra credit cost for platform-provided WhatsApp (covers Meta API costs + margin)
+const PLATFORM_WHATSAPP_CREDIT_COST = 200;
 
 // GET: Verificación del webhook (WhatsApp envía un challenge)
 export async function GET(req: Request) {
@@ -26,7 +30,6 @@ export async function GET(req: Request) {
 // POST: Mensaje entrante de WhatsApp
 export async function POST(req: Request) {
   try {
-    // Obtener agent_id del query string
     const { searchParams } = new URL(req.url);
     const agentId = searchParams.get("agent_id");
 
@@ -36,19 +39,12 @@ export async function POST(req: Request) {
 
     const body = await req.json();
 
-    // WhatsApp envía un ack inmediato
     if (body.object !== "whatsapp_business_account") {
       return NextResponse.json({ ok: true });
     }
 
     const msg = parseWhatsAppMessage(body);
     if (!msg) {
-      return NextResponse.json({ ok: true });
-    }
-
-    // Obtener credenciales de WhatsApp del usuario (vía integraciones)
-    const whatsappCreds = await getWhatsAppCredentials(agent.user_id);
-    if (!whatsappCreds) {
       return NextResponse.json({ ok: true });
     }
 
@@ -61,6 +57,12 @@ export async function POST(req: Request) {
     // Verificar que el agente tenga WhatsApp activo
     const hasChannel = await agentHasChannel(agent.id, "whatsapp");
     if (!hasChannel) {
+      return NextResponse.json({ ok: true });
+    }
+
+    // Obtener credenciales de WhatsApp del usuario
+    const whatsappData = await getWhatsAppData(agent.user_id);
+    if (!whatsappData) {
       return NextResponse.json({ ok: true });
     }
 
@@ -97,12 +99,17 @@ export async function POST(req: Request) {
     await saveMessage(conversation.id, "assistant", result.output);
 
     // Enviar respuesta por WhatsApp
-    await sendWhatsAppMessage(msg.from, result.output, whatsappCreds);
+    await sendWhatsAppMessage(msg.from, result.output, whatsappData.credentials);
+
+    // Deduct extra credits if using platform-provided WhatsApp
+    if (whatsappData.platformProvided) {
+      await deductCredits(agent.user_id, PLATFORM_WHATSAPP_CREDIT_COST, agent.type);
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {
-    console.error("WhatsApp webhook error:", error);
-    return NextResponse.json({ ok: true }); // Siempre responder 200 para que WhatsApp no reintente
+    console.error("[whatsapp] Webhook error:", error);
+    return NextResponse.json({ ok: true });
   }
 }
 
@@ -119,18 +126,24 @@ async function getAgentById(agentId: string) {
   return data;
 }
 
-async function getWhatsAppCredentials(userId: string) {
+async function getWhatsAppData(userId: string) {
   const { data } = await getAdmin()
     .from("user_integrations")
-    .select("credentials")
+    .select("credentials, platform_provided")
     .eq("user_id", userId)
     .eq("provider", "whatsapp")
     .eq("status", "active")
     .single();
 
-  const creds = data?.credentials as { phone_number_id: string; access_token: string } | undefined;
-  if (!creds?.phone_number_id || !creds?.access_token) return null;
-  return creds;
+  if (!data?.credentials) return null;
+
+  const creds = data.credentials as { phone_number_id: string; access_token: string };
+  if (!creds.phone_number_id || !creds.access_token) return null;
+
+  return {
+    credentials: creds,
+    platformProvided: data.platform_provided || false,
+  };
 }
 
 async function agentHasChannel(agentId: string, channel: string) {
