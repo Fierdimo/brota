@@ -37,28 +37,28 @@ export const ADDON_INFO: Record<
 > = {
   support: {
     name: "Soporte",
-    price: "$1,000",
+    price: "$500",
     period: "/mes",
     icon: "💬",
     description: "Atención al cliente por WhatsApp y web con IA",
   },
   content: {
     name: "Contenido",
-    price: "$800",
+    price: "$400",
     period: "/mes",
     icon: "📝",
     description: "Generación y publicación de contenido para redes",
   },
   research: {
     name: "Research",
-    price: "$2,000",
+    price: "$1,000",
     period: "/entrega",
     icon: "📊",
     description: "Análisis de mercado y reportes competitivos",
   },
   invoice: {
     name: "Invoice & Pay",
-    price: "$1,200",
+    price: "$600",
     period: "/mes",
     icon: "💰",
     description: "Facturación y cobros automatizados",
