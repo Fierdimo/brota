@@ -2,6 +2,13 @@ import { type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 
 export async function middleware(request: NextRequest) {
+  // For admin routes, check if user is admin
+  if (request.nextUrl.pathname.startsWith("/admin") && 
+      request.nextUrl.pathname !== "/admin/login") {
+    // The session update will handle auth
+    // Admin check is done in the layout and API routes
+  }
+
   return await updateSession(request);
 }
 

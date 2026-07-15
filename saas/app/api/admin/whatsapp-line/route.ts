@@ -1,17 +1,11 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
+import { checkAdmin } from "@/lib/admin-auth";
 
 // GET: List all pending WhatsApp line requests (admin only)
-export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-
-  // Check if user is admin (simple check: email ends with @admin.com or is in admins table)
-  // For now, we'll use a simple check - in production, use a proper admin check
-  const isAdmin = user.email?.endsWith("@admin.com") || false;
-  if (!isAdmin) {
+export async function GET(req: Request) {
+  const admin = await checkAdmin();
+  if (!admin) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
@@ -33,13 +27,8 @@ export async function GET() {
 
 // PUT: Update a WhatsApp line request (approve/reject/activate)
 export async function PUT(req: Request) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-
-  // Admin check
-  const isAdmin = user.email?.endsWith("@admin.com") || false;
-  if (!isAdmin) {
+  const admin = await checkAdmin();
+  if (!admin) {
     return NextResponse.json({ error: "No autorizado" }, { status: 403 });
   }
 
@@ -77,15 +66,13 @@ export async function PUT(req: Request) {
     updateData.activated_at = new Date().toISOString();
 
     // Also create/update the user's WhatsApp integration
-    // The actual credentials (phone_number_id, access_token) should be stored securely
-    // For now, we'll create a placeholder - admin will fill in the actual credentials
     const { error: intError } = await getAdmin()
       .from("user_integrations")
       .upsert({
         user_id: request.user_id,
         provider: "whatsapp",
         credentials: {
-          phone_number_id: "PENDING_SETUP", // Admin will update this
+          phone_number_id: "PENDING_SETUP",
           access_token: "PENDING_SETUP",
         },
         config: { phone_number },

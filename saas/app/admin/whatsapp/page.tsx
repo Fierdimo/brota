@@ -33,7 +33,9 @@ export default function AdminWhatsAppPage() {
     try {
       const res = await fetch(`/api/admin/whatsapp-line?status=${filter}`);
       const data = await res.json();
-      setRequests(data.requests || []);
+      if (res.ok) {
+        setRequests(data.requests || []);
+      }
     } catch (e) {
       console.error("Error loading requests:", e);
     }
@@ -65,8 +67,8 @@ export default function AdminWhatsAppPage() {
   }
 
   return (
-    <div className="wrap" style={{ maxWidth: 800, margin: "0 auto" }}>
-      <h1 style={{ marginBottom: 16 }}>Admin — Solicitudes de WhatsApp</h1>
+    <div>
+      <h1 style={{ marginBottom: 16 }}>Solicitudes de WhatsApp</h1>
 
       {/* Filter tabs */}
       <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
