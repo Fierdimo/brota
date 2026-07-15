@@ -428,6 +428,8 @@ export type CreditBalance = {
   percentage: number;
   subscriptionId: string | null;
   agentType: string;
+  baseCredits: number;     // Credits from subscription plan
+  purchasedCredits: number; // Credits from token pack purchases
 };
 
 // Obtener balance de créditos para un tipo de agente específico
@@ -503,14 +505,17 @@ export async function getCreditBalance(
     .eq("status", "completed");
 
   const purchasedCredits = purchases?.reduce((sum, p) => sum + (p.credits_added || 0), 0) || 0;
+  const totalLimit = limit + purchasedCredits;
 
   return {
     used,
-    limit: limit + purchasedCredits,
-    remaining: Math.max(0, limit + purchasedCredits - used),
-    percentage: limit + purchasedCredits > 0 ? Math.round((used / (limit + purchasedCredits)) * 100) : 0,
+    limit: totalLimit,
+    remaining: Math.max(0, totalLimit - used),
+    percentage: totalLimit > 0 ? Math.round((used / totalLimit) * 100) : 0,
     subscriptionId: sub.id,
     agentType,
+    baseCredits: limit,
+    purchasedCredits,
   };
 }
 
@@ -631,18 +636,12 @@ export async function deductCredits(
 
 // Resetear créditos de una suscripción específica (al renovar)
 export async function resetSubscriptionCredits(subscriptionId: string): Promise<void> {
-  // Reset credits_used on subscription
+  // Reset credits_used on subscription (base plan credits)
+  // NOTE: credit_purchases are NOT deleted — they persist indefinitely
   await getAdmin()
     .from("subscriptions")
     .update({ credits_used: 0 })
     .eq("id", subscriptionId);
-
-  // Clear purchased credits for this billing cycle
-  await getAdmin()
-    .from("credit_purchases")
-    .delete()
-    .eq("subscription_id", subscriptionId)
-    .eq("status", "completed");
 }
 
 // Resetear créditos de todas las suscripciones de un usuario

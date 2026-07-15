@@ -45,6 +45,8 @@ type CreditBalance = {
   percentage: number;
   subscriptionId: string | null;
   agentType: string;
+  baseCredits: number;
+  purchasedCredits: number;
 };
 
 type TokenPack = {
@@ -345,6 +347,11 @@ export default function DashboardPage() {
                       </div>
                       <span style={{ fontSize: 12, color: "var(--muted)" }}>
                         {cb.used.toLocaleString()} / {cb.limit.toLocaleString()}
+                        {cb.purchasedCredits > 0 && (
+                          <span style={{ color: "#3b82f6", marginLeft: 4 }}>
+                            (+{cb.purchasedCredits.toLocaleString()} comprados)
+                          </span>
+                        )}
                       </span>
                     </div>
                     <div style={{ height: 6, background: "#1f2937", borderRadius: 3 }}>
