@@ -9,12 +9,10 @@ import {
 // POST: Mensaje entrante de Telegram
 export async function POST(req: Request) {
   try {
-    // Obtener agent_id del query string
     const { searchParams } = new URL(req.url);
     const agentId = searchParams.get("agent_id");
 
     if (!agentId) {
-      console.log("[telegram] No agent_id in URL");
       return NextResponse.json({ ok: true });
     }
 
@@ -22,44 +20,28 @@ export async function POST(req: Request) {
 
     const msg = parseTelegramMessage(body);
     if (!msg) {
-      console.log("[telegram] No parseable message");
       return NextResponse.json({ ok: true });
     }
 
-    // Ignorar mensajes de grupo
     if (msg.chatId.startsWith("-")) {
-      console.log("[telegram] Ignoring group message");
       return NextResponse.json({ ok: true });
     }
 
-    console.log(`[telegram] Message from ${msg.chatId}: ${msg.text || msg.type}`);
-
-    // Buscar el agente específico por ID
     const agent = await getAgentById(agentId);
     if (!agent) {
-      console.log(`[telegram] Agent ${agentId} not found or inactive`);
       return NextResponse.json({ ok: true });
     }
 
-    console.log(`[telegram] Found agent: ${agent.id} (type: ${agent.type}, status: ${agent.status})`);
-
-    // Verificar que el agente tenga Telegram activo
     const hasChannel = await agentHasChannel(agent.id, "telegram");
     if (!hasChannel) {
-      console.log(`[telegram] Agent ${agent.id} has no active Telegram channel`);
       return NextResponse.json({ ok: true });
     }
 
-    // Obtener bot token del usuario
     const botToken = await getTelegramBotToken(agent.user_id);
     if (!botToken) {
-      console.log(`[telegram] No bot token for user ${agent.user_id}`);
       return NextResponse.json({ ok: true });
     }
 
-    console.log(`[telegram] Got bot token, processing...`);
-
-    // Obtener o crear conversación
     const conversation = await getOrCreateConversation(
       agent.user_id,
       agent.id,
@@ -67,14 +49,11 @@ export async function POST(req: Request) {
       msg.chatId
     );
     if (!conversation) {
-      console.log(`[telegram] Failed to create conversation`);
       return NextResponse.json({ ok: true });
     }
 
-    // Guardar mensaje del usuario
     await saveMessage(conversation.id, "user", msg.text || `[${msg.type}]`);
 
-    // Ejecutar agente
     const result = await runAgent(
       agent.id,
       agent.user_id,
@@ -91,14 +70,9 @@ export async function POST(req: Request) {
       { conversationId: conversation.id }
     );
 
-    console.log(`[telegram] Agent response: ${result.output.substring(0, 100)}...`);
-
-    // Guardar respuesta del asistente
     await saveMessage(conversation.id, "assistant", result.output);
 
-    // Enviar respuesta por Telegram
-    const sendResult = await sendTelegramMessage(msg.chatId, result.output, botToken);
-    console.log(`[telegram] Send result:`, sendResult);
+    await sendTelegramMessage(msg.chatId, result.output, botToken);
 
     return NextResponse.json({ ok: true });
   } catch (error) {
@@ -150,7 +124,7 @@ async function getOrCreateConversation(
   channel: string,
   channelId: string
 ) {
-  const { data: existing, error: existingError } = await getAdmin()
+  const { data: existing } = await getAdmin()
     .from("conversations")
     .select("id")
     .eq("agent_id", agentId)
@@ -158,13 +132,9 @@ async function getOrCreateConversation(
     .eq("channel_id", channelId)
     .single();
 
-  if (existingError && existingError.code !== "PGRST116") {
-    console.log(`[telegram] Error finding conversation:`, existingError);
-  }
-
   if (existing) return existing;
 
-  const { data: created, error: createError } = await getAdmin()
+  const { data: created } = await getAdmin()
     .from("conversations")
     .insert({
       user_id: userId,
@@ -174,11 +144,6 @@ async function getOrCreateConversation(
     })
     .select("id")
     .single();
-
-  if (createError) {
-    console.log(`[telegram] Error creating conversation:`, createError);
-    return null;
-  }
 
   return created;
 }
