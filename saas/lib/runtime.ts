@@ -11,6 +11,7 @@ import {
   generateTicketConfirmation,
   type TicketType,
 } from "@/lib/support-tickets";
+import { getAgentCrmConfig, pushContactToCrm, pushTicketToCrm } from "@/lib/crm";
 
 // ── Memoria por conversación ──────────────────────────────────
 
@@ -291,6 +292,29 @@ export async function runAgent(
             const confirmation = generateTicketConfirmation(ticketType, userMessage);
             response.text = `${confirmation}\n\n${response.text}`;
           }
+
+          // CRM sync: push ticket to CRM if configured
+          if (ticketCreated) {
+            try {
+              const crmConfig = await getAgentCrmConfig(agentId);
+              if (crmConfig?.enabled && crmConfig.syncTickets) {
+                // Extract contact info from conversation
+                const allText = conversationHistory.map(m => m.content).join(" ") + " " + userMessage;
+                const emailMatch = allText.match(/[\w.-]+@[\w.-]+\.\w+/);
+                const phoneMatch = allText.match(/[\d\s\-+()]{7,}/);
+
+                await pushTicketToCrm(userId, crmConfig.provider, {
+                  subject: `[${ticketType.toUpperCase()}] ${userMessage.slice(0, 100)}`,
+                  description: userMessage,
+                  priority: ticketType === "urgency" ? "high" : "medium",
+                  contactEmail: emailMatch?.[0],
+                  contactPhone: phoneMatch?.[0]?.replace(/\s/g, ""),
+                }, agentId);
+              }
+            } catch (crmError) {
+              console.error("[runtime] CRM sync error (ticket):", crmError);
+            }
+          }
         } catch (ticketError) {
           console.error("[runtime] Error creando ticket de escalación:", ticketError);
         }
@@ -300,6 +324,28 @@ export async function runAgent(
     // 11. Incrementar uso del agente (skip en test)
     if (!isTest) {
       await incrementAgentUsage(agentId);
+    }
+
+    // 12. CRM sync para leadgen: si hay email/teléfono en el mensaje del usuario, push contact
+    if (type === "leadgen" && userMessage) {
+      try {
+        const crmConfig = await getAgentCrmConfig(agentId);
+        if (crmConfig?.enabled && crmConfig.syncLeads) {
+          const emailMatch = userMessage.match(/[\w.-]+@[\w.-]+\.\w+/);
+          const phoneMatch = userMessage.match(/[\d\s\-+()]{7,}/);
+
+          if (emailMatch || phoneMatch) {
+            await pushContactToCrm(userId, crmConfig.provider, {
+              email: emailMatch?.[0],
+              phone: phoneMatch?.[0]?.replace(/\s/g, ""),
+              notes: userMessage.slice(0, 500),
+              source: "AI LeadGen Agent",
+            }, agentId);
+          }
+        }
+      } catch (crmError) {
+        console.error("[runtime] CRM sync error (lead):", crmError);
+      }
     }
 
     return {

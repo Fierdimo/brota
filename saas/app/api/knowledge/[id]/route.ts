@@ -37,7 +37,7 @@ export async function POST(
     return NextResponse.json({ error: "Documento no encontrado" }, { status: 404 });
   }
 
-  if (doc.ocr_status !== "error" && doc.ocr_status !== "failed") {
+  if (doc.ocr_status !== "error") {
     // Permitir reintentar para docs pendientes o procesando también
     // (por si el usuario quiere re-intentar manualmente)
   }

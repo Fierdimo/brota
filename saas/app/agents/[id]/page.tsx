@@ -78,7 +78,7 @@ const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string }> = {
 // Agentes que NO muestran tab de conversaciones por defecto
 const HIDE_CONVERSATIONS: AgentType[] = ["leadgen", "research"];
 
-type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels" | "tickets";
+type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels" | "api" | "crm" | "tickets";
 
 const INPUT_STYLE: React.CSSProperties = {
   width: "100%", padding: 10, background: "#0d1020",
@@ -1139,7 +1139,357 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
   );
 }
 
-// ── Tab: Channels (placeholder for Phase 4) ──────────────────
+// ── Tab: API Keys ──────────────────────────────────────────
+
+function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType }) {
+  const [keys, setKeys] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [permissions, setPermissions] = useState<string[]>(["send_message"]);
+  const [newKey, setNewKey] = useState<string | null>(null);
+  const [newSecret, setNewSecret] = useState<string | null>(null);
+  const [copied, setCopied] = useState<"key" | "secret" | null>(null);
+  const [error, setError] = useState("");
+
+  async function loadKeys() {
+    const res = await fetch(`/api/agent-api-keys?agent_id=${agentId}`);
+    if (res.ok) {
+      const data = await res.json();
+      setKeys(data.keys || []);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => { loadKeys(); }, [agentId]);
+
+  async function handleCreate() {
+    setCreating(true);
+    setError("");
+    try {
+      const res = await fetch("/api/agent-api-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agent_id: agentId, name, permissions }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Error al crear la clave");
+      } else {
+        setNewKey(data.key.api_key);
+        setNewSecret(data.key.api_secret);
+        setName("");
+        setPermissions(["send_message"]);
+        loadKeys();
+      }
+    } catch {
+      setError("Error de conexión");
+    }
+    setCreating(false);
+  }
+
+  async function handleRevoke(keyId: string) {
+    if (!confirm("¿Eliminar esta clave? No podrás recuperarla.")) return;
+    const res = await fetch(`/api/agent-api-keys?id=${keyId}`, { method: "DELETE" });
+    if (res.ok) loadKeys();
+  }
+
+  function copyToClipboard(text: string, type: "key" | "secret") {
+    navigator.clipboard.writeText(text);
+    setCopied(type);
+    setTimeout(() => setCopied(null), 2000);
+  }
+
+  function togglePermission(perm: string) {
+    setPermissions((prev) =>
+      prev.includes(perm) ? prev.filter((p) => p !== perm) : [...prev, perm]
+    );
+  }
+
+  // After creation, show credentials once
+  if (newKey && newSecret) {
+    return (
+      <div>
+        <div style={{ padding: 16, background: "#1c3b1c", borderRadius: 8, marginBottom: 20 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 8, color: "#4ade80" }}>
+            Clave creada — guárdala ahora, solo se muestra una vez
+          </h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>API Key</div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <code style={{ flex: 1, padding: "8px 12px", background: "#000", borderRadius: 6, fontSize: 13, wordBreak: "break-all" }}>
+                  {newKey}
+                </code>
+                <button className="btn btn-ghost" style={{ fontSize: 12, padding: "6px 12px" }} onClick={() => copyToClipboard(newKey, "key")}>
+                  {copied === "key" ? "Copiado ✓" : "Copiar"}
+                </button>
+              </div>
+            </div>
+            <div>
+              <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>API Secret</div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <code style={{ flex: 1, padding: "8px 12px", background: "#000", borderRadius: 6, fontSize: 13, wordBreak: "break-all" }}>
+                  {newSecret}
+                </code>
+                <button className="btn btn-ghost" style={{ fontSize: 12, padding: "6px 12px" }} onClick={() => copyToClipboard(newSecret, "secret")}>
+                  {copied === "secret" ? "Copiado ✓" : "Copiar"}
+                </button>
+              </div>
+            </div>
+          </div>
+          <button className="btn btn-ghost" style={{ marginTop: 12 }} onClick={() => { setNewKey(null); setNewSecret(null); }}>
+            Cerrar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {/* Create new key */}
+      <div style={{ marginBottom: 24 }}>
+        <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Nueva clave API</h3>
+        <input
+          type="text"
+          placeholder="Nombre (ej:Producción, Staging)"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          style={{ width: "100%", padding: "8px 12px", background: "#111", border: "1px solid #333", borderRadius: 6, color: "var(--text)", fontSize: 13, marginBottom: 12 }}
+        />
+        <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>Permisos</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
+          {["send_message", "read_conversations"].map((perm) => (
+            <button
+              key={perm}
+              className={`btn btn-ghost ${permissions.includes(perm) ? "active" : ""}`}
+              onClick={() => togglePermission(perm)}
+              style={{
+                fontSize: 12, padding: "6px 12px", borderRadius: 20,
+                background: permissions.includes(perm) ? "var(--brand)" : "transparent",
+                color: permissions.includes(perm) ? "#fff" : "var(--muted)",
+              }}
+            >
+              {perm === "send_message" ? "Enviar mensajes" : "Leer conversaciones"}
+            </button>
+          ))}
+        </div>
+        {error && <div style={{ padding: 8, background: "#3b1c1c", borderRadius: 6, fontSize: 12, marginBottom: 12 }}>{error}</div>}
+        <button className="btn" onClick={handleCreate} disabled={creating || !name.trim()}>
+          {creating ? "Creando..." : "Crear clave"}
+        </button>
+      </div>
+
+      {/* Existing keys */}
+      <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Claves existentes</h3>
+      {loading ? (
+        <p className="muted" style={{ fontSize: 13 }}>Cargando...</p>
+      ) : keys.length === 0 ? (
+        <p className="muted" style={{ fontSize: 13 }}>No hay claves creadas aún</p>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {keys.map((k) => (
+            <div key={k.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: "#111", borderRadius: 8, border: "1px solid #222" }}>
+              <div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{k.name}</div>
+                <div className="muted" style={{ fontSize: 11 }}>
+                  {k.permissions.join(", ")} · {k.times_used || 0} usos
+                  {k.last_used_at ? ` · ${new Date(k.last_used_at).toLocaleDateString()}` : ""}
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <code style={{ fontSize: 11, color: "var(--muted)", background: "#000", padding: "4px 8px", borderRadius: 4 }}>
+                  {k.api_key.slice(0, 12)}...{k.api_key.slice(-4)}
+                </code>
+                <button
+                  className="btn btn-ghost"
+                  style={{ color: "#ef4444", fontSize: 12, padding: "4px 10px" }}
+                  onClick={() => handleRevoke(k.id)}
+                >
+                  Revocar
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Usage example */}
+      <div style={{ marginTop: 24, padding: 16, background: "#111", borderRadius: 8, border: "1px solid #222" }}>
+        <h4 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Ejemplo de uso</h4>
+        <pre style={{ fontSize: 12, color: "var(--muted)", overflowX: "auto", whiteSpace: "pre-wrap" }}>
+{`curl -X POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/agent \\
+  -H "Authorization: Bearer ag_xxx:secret_xxx" \\
+  -H "Content-Type: application/json" \\
+  -d '{"message": "Hola", "channel": "api"}'`}
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+// ── Tab: CRM ──────────────────────────────────────────────
+
+function CrmTab({ agentId, agentType }: { agentId: string; agentType: AgentType }) {
+  const [config, setConfig] = useState({ enabled: false, provider: "hubspot", syncLeads: true, syncTickets: true });
+  const [integrations, setIntegrations] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    async function load() {
+      // Load agent CRM config
+      const agentRes = await fetch(`/api/agents/${agentId}`);
+      if (agentRes.ok) {
+        const agentData = await agentRes.json();
+        const crm = (agentData.agent.config as any)?.crm;
+        if (crm) {
+          setConfig({
+            enabled: crm.enabled ?? false,
+            provider: crm.provider ?? "hubspot",
+            syncLeads: crm.syncLeads ?? true,
+            syncTickets: crm.syncTickets ?? true,
+          });
+        }
+      }
+
+      // Load connected CRM integrations
+      const crmRes = await fetch("/api/crm");
+      if (crmRes.ok) {
+        const crmData = await crmRes.json();
+        setIntegrations(crmData.integrations || []);
+      }
+      setLoading(false);
+    }
+    load();
+  }, [agentId]);
+
+  async function handleSave() {
+    setSaving(true);
+    setMessage("");
+    try {
+      const res = await fetch(`/api/agents/${agentId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: { crm: config } }),
+      });
+      if (res.ok) {
+        setMessage("Configuración CRM guardada");
+      } else {
+        setMessage("Error al guardar");
+      }
+    } catch {
+      setMessage("Error de conexión");
+    }
+    setSaving(false);
+  }
+
+  const connected = integrations.some((i) => i.provider === config.provider && i.status === "active");
+
+  if (loading) return <p className="muted" style={{ fontSize: 13 }}>Cargando...</p>;
+
+  return (
+    <div>
+      {/* CRM connection status */}
+      <div style={{ marginBottom: 20 }}>
+        <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Conexión CRM</h3>
+        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+          {["hubspot", "pipedrive"].map((p) => (
+            <button
+              key={p}
+              className={`btn btn-ghost ${config.provider === p ? "active" : ""}`}
+              onClick={() => setConfig({ ...config, provider: p })}
+              style={{
+                fontSize: 13, padding: "8px 16px", borderRadius: 8,
+                background: config.provider === p ? "var(--brand)" : "#111",
+                color: config.provider === p ? "#fff" : "var(--muted)",
+                textTransform: "capitalize",
+              }}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
+
+        {connected ? (
+          <div style={{ padding: "10px 14px", background: "#1c3b1c", borderRadius: 8, fontSize: 13, color: "#4ade80" }}>
+            ✓ Conectado a {config.provider}
+          </div>
+        ) : (
+          <div style={{ padding: "10px 14px", background: "#3b2c1c", borderRadius: 8, fontSize: 13 }}>
+            <span style={{ color: "#fbbf24" }}>⚠ No conectado</span>
+            <span className="muted" style={{ marginLeft: 8 }}>Conectá tu CRM desde el dashboard</span>
+          </div>
+        )}
+      </div>
+
+      {/* Sync settings */}
+      <div style={{ marginBottom: 20 }}>
+        <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 12 }}>Sincronización automática</h3>
+
+        <label style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, cursor: "pointer" }}>
+          <input
+            type="checkbox"
+            checked={config.enabled}
+            onChange={(e) => setConfig({ ...config, enabled: e.target.checked })}
+            style={{ width: 18, height: 18 }}
+          />
+          <div>
+            <div style={{ fontSize: 13, fontWeight: 500 }}>Activar sync CRM</div>
+            <div className="muted" style={{ fontSize: 12 }}>Enviar datos automáticamente a tu CRM</div>
+          </div>
+        </label>
+
+        {config.enabled && (
+          <>
+            {(agentType === "leadgen") && (
+              <label style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, cursor: "pointer", marginLeft: 28 }}>
+                <input
+                  type="checkbox"
+                  checked={config.syncLeads}
+                  onChange={(e) => setConfig({ ...config, syncLeads: e.target.checked })}
+                  style={{ width: 16, height: 16 }}
+                />
+                <div>
+                  <div style={{ fontSize: 13 }}>Sync leads (contactos)</div>
+                  <div className="muted" style={{ fontSize: 11 }}>Cuando se detecte un email/teléfono en la conversación</div>
+                </div>
+              </label>
+            )}
+            {(agentType === "support") && (
+              <label style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, cursor: "pointer", marginLeft: 28 }}>
+                <input
+                  type="checkbox"
+                  checked={config.syncTickets}
+                  onChange={(e) => setConfig({ ...config, syncTickets: e.target.checked })}
+                  style={{ width: 16, height: 16 }}
+                />
+                <div>
+                  <div style={{ fontSize: 13 }}>Sync tickets</div>
+                  <div className="muted" style={{ fontSize: 11 }}>Al crear tickets de escalación</div>
+                </div>
+              </label>
+            )}
+          </>
+        )}
+      </div>
+
+      {message && (
+        <div style={{ padding: 10, background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c", borderRadius: 6, fontSize: 13, marginBottom: 12 }}>
+          {message}
+        </div>
+      )}
+
+      <button className="btn" onClick={handleSave} disabled={saving}>
+        {saving ? "Guardando..." : "Guardar"}
+      </button>
+    </div>
+  );
+}
+
+// ── Tab: Channels ──────────────────────────────────────────
 
 function ChannelsTab({ agentId }: { agentId: string }) {
   const [channels, setChannels] = useState<any[]>([]);
@@ -1610,14 +1960,16 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   const info = AGENT_TYPE_INFO[agent.type];
   const showConversations = !HIDE_CONVERSATIONS.includes(agent.type);
 
-  const tabs: { key: Tab; label: string; show: boolean }[] = [
-    { key: "config", label: "Configuración", show: true },
-    { key: "prompt", label: "Prompt IA", show: true },
-    { key: "docs", label: "Documentos", show: true },
-    { key: "channels", label: "Canales", show: true },
-    { key: "test", label: "Probar", show: true },
-    { key: "conversations", label: "Conversaciones", show: showConversations },
-    { key: "tickets", label: "Tickets", show: agent.type === "support" },
+  const tabs = [
+    { key: "config" as Tab, label: "Configuración", show: true },
+    { key: "prompt" as Tab, label: "Prompt IA", show: true },
+    { key: "docs" as Tab, label: "Documentos", show: true },
+    { key: "channels" as Tab, label: "Canales", show: true },
+    { key: "crm" as Tab, label: "CRM", show: true },
+    { key: "api" as Tab, label: "API", show: true },
+    { key: "test" as Tab, label: "Probar", show: true },
+    { key: "conversations" as Tab, label: "Conversaciones", show: showConversations },
+    { key: "tickets" as Tab, label: "Tickets", show: agent.type === "support" },
   ].filter((t) => t.show);
 
   return (
@@ -1763,6 +2115,20 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
         <div className="card" style={{ padding: 20 }}>
           <h2 style={{ fontSize: 16, marginBottom: 16 }}>Canales</h2>
           <ChannelsTab agentId={id} />
+        </div>
+      )}
+
+      {activeTab === "crm" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Integración CRM</h2>
+          <CrmTab agentId={id} agentType={agent.type} />
+        </div>
+      )}
+
+      {activeTab === "api" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>API del Agente</h2>
+          <APITab agentId={id} agentType={agent.type} />
         </div>
       )}
 

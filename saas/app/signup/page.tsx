@@ -12,7 +12,7 @@ export default function SignupPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "error" | "done">("idle");
   const [msg, setMsg] = useState("");
 
   const isBase = isPlan(planParam);

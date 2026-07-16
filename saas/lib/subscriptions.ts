@@ -451,7 +451,7 @@ export async function getCreditBalance(
     // Addons: buscar por plan específico
     const addonPlan = AGENT_TYPE_TO_ADDON[agentType];
     if (!addonPlan) {
-      return { used: 0, limit: 0, remaining: 0, percentage: 0, subscriptionId: null, agentType };
+      return { used: 0, limit: 0, remaining: 0, percentage: 0, subscriptionId: null, agentType, baseCredits: 0, purchasedCredits: 0 };
     }
     query = query.eq("plan", addonPlan);
   }
@@ -491,7 +491,7 @@ export async function getCreditBalance(
   }
 
   if (!sub) {
-    return { used: 0, limit: 0, remaining: 0, percentage: 0, subscriptionId: null, agentType };
+    return { used: 0, limit: 0, remaining: 0, percentage: 0, subscriptionId: null, agentType, baseCredits: 0, purchasedCredits: 0 };
   }
 
   const used = (sub.credits_used as number) || 0;
@@ -572,6 +572,8 @@ export async function getAllCreditBalances(userId: string): Promise<CreditBalanc
       percentage: limit > 0 ? Math.round((used / limit) * 100) : 0,
       subscriptionId: sub.id,
       agentType,
+      baseCredits: limit,
+      purchasedCredits: 0,
     });
   }
 

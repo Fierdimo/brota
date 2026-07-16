@@ -1,6 +1,8 @@
 import { getAdmin } from "@/lib/admin";
 import { CRM_PROVIDERS } from "./providers";
 
+export { CRM_PROVIDERS } from "./providers";
+
 export type CrmContact = {
   email?: string;
   phone?: string;
@@ -20,6 +22,49 @@ export type CrmTicket = {
   contactEmail?: string;
   contactPhone?: string;
 };
+
+export type AgentCrmConfig = {
+  enabled: boolean;
+  provider: string; // hubspot, pipedrive
+  syncLeads: boolean;
+  syncTickets: boolean;
+};
+
+// Get CRM config from agent's config JSON
+export async function getAgentCrmConfig(agentId: string): Promise<AgentCrmConfig | null> {
+  const { data } = await getAdmin()
+    .from("agents")
+    .select("config")
+    .eq("id", agentId)
+    .single();
+
+  if (!data?.config) return null;
+  const config = data.config as Record<string, unknown>;
+  const crm = config.crm as Record<string, unknown> | undefined;
+  if (!crm?.enabled) return null;
+
+  return {
+    enabled: true,
+    provider: (crm.provider as string) || "",
+    syncLeads: crm.syncLeads !== false,
+    syncTickets: crm.syncTickets !== false,
+  };
+}
+
+// Update CRM config in agent
+export async function updateAgentCrmConfig(agentId: string, crmConfig: AgentCrmConfig): Promise<void> {
+  const { data } = await getAdmin()
+    .from("agents")
+    .select("config")
+    .eq("id", agentId)
+    .single();
+
+  const config = (data?.config || {}) as Record<string, unknown>;
+  await getAdmin()
+    .from("agents")
+    .update({ config: { ...config, crm: crmConfig } })
+    .eq("id", agentId);
+}
 
 // Get CRM integration for a user
 async function getIntegration(userId: string, provider: string) {

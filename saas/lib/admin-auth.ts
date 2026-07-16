@@ -42,8 +42,7 @@ export async function checkSuperAdmin(): Promise<AdminUser | null> {
 // Add a new admin (only callable by superadmin)
 export async function addAdmin(email: string, role: AdminRole = "admin"): Promise<{ success: boolean; error?: string }> {
   // Find user by email in auth.users
-  const { data: authUser, error: authError } = await getAdmin()
-    .auth.admin.getUserByEmail(email);
+  const { data: authUser, error: authError } = await (getAdmin().auth.admin as any).getUserByEmail(email);
 
   if (authError || !authUser?.user) {
     return { success: false, error: "Usuario no encontrado. El usuario debe haberse registrado primero." };
