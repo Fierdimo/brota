@@ -63,8 +63,10 @@ type CreditBalance = {
 };
 
 type TestUsage = {
-  used: number;
-  limit: number;
+  thisMonth: number;
+  creditsSpent: number;
+  estimatedCost: number;
+  creditsRemaining: number;
 };
 
 const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string }> = {
@@ -996,10 +998,21 @@ function ConversationsTab({ agentId }: { agentId: string }) {
 
 // ── Tab: Test Chat ───────────────────────────────────────────
 
+const TICKET_TYPE_LABELS: Record<string, string> = {
+  complaint: "queja",
+  technical_support: "soporte técnico",
+  information: "información",
+  special_request: "solicitud especial",
+  urgency: "urgente",
+  feedback: "feedback",
+  other: "solicitud",
+};
+
 function TestTab({ agentId, agentName }: { agentId: string; agentName: string }) {
-  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string; tokens?: number; ticketCreated?: boolean; ticketType?: string }[]>([]);
+  const [messages, setMessages] = useState<{ role: "user" | "assistant"; content: string; tokens?: number; creditsUsed?: number; ticketCreated?: boolean; ticketType?: string; ticketRef?: string; eventCreated?: boolean }[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [testUsage, setTestUsage] = useState<TestUsage | null>(null);
   const [error, setError] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -1011,9 +1024,35 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
       .catch(() => {});
   }, [agentId]);
 
+  // El chat de prueba persiste como cualquier canal: al volver, la conversación sigue.
+  useEffect(() => {
+    fetch(`/api/agents/${agentId}/test-chat`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (Array.isArray(data.messages)) setMessages(data.messages);
+      })
+      .catch(() => {});
+  }, [agentId]);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
+
+  async function handleClear() {
+    if (clearing || messages.length === 0) return;
+    if (!confirm("¿Borrar el historial de prueba? También se borran los tickets y eventos que generó este chat.")) return;
+
+    setClearing(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/agents/${agentId}/test-chat`, { method: "DELETE" });
+      if (!res.ok) throw new Error("No se pudo limpiar el historial");
+      setMessages([]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Error");
+    }
+    setClearing(false);
+  }
 
   async function handleSend() {
     if (!input.trim() || sending) return;
@@ -1023,14 +1062,11 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
     setSending(true);
     setError("");
 
-    // Contar mensajes del usuario en esta sesión de test
-    const userMsgCount = messages.filter((m) => m.role === "user").length + 1;
-
     try {
       const res = await fetch(`/api/agents/${agentId}/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, isTest: true, userMessageCount: userMsgCount }),
+        body: JSON.stringify({ message: msg, isTest: true }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Error ejecutando");
@@ -1039,12 +1075,20 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
         role: "assistant",
         content: data.output,
         tokens: data.tokens,
+        creditsUsed: data.credits_used,
         ticketCreated: data.ticket_created,
         ticketType: data.ticket_type,
+        ticketRef: data.ticket_ref,
+        eventCreated: data.event_created,
       }]);
 
       if (data.is_test) {
-        setTestUsage((prev) => prev ? { ...prev, used: prev.used + 1 } : null);
+        setTestUsage((prev) => prev ? {
+          ...prev,
+          thisMonth: prev.thisMonth + 1,
+          creditsSpent: prev.creditsSpent + (data.credits_used ?? 0),
+          creditsRemaining: data.credits_remaining ?? prev.creditsRemaining,
+        } : null);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
@@ -1055,15 +1099,35 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, gap: 12 }}>
         <p className="muted" style={{ fontSize: 13 }}>
-          Probá las respuestas de <strong>{agentName}</strong> sin costo.
+          Probá las respuestas de <strong>{agentName}</strong>. Cada prueba cuesta ~{testUsage?.estimatedCost ?? 5} créditos
+          (el costo real del modelo, sin margen). La conversación se guarda, igual que en los canales reales.
         </p>
-        {testUsage && (
-          <span style={{ fontSize: 12, color: "var(--muted)" }}>
-            Pruebas: {testUsage.used}/{testUsage.limit}
-          </span>
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+          {testUsage && (
+            <span style={{ fontSize: 12, color: "var(--muted)", textAlign: "right", lineHeight: 1.4 }}>
+              {testUsage.creditsRemaining.toLocaleString("es")} créditos disponibles
+              <br />
+              <span style={{ fontSize: 11 }}>
+                {testUsage.thisMonth} pruebas este mes · {testUsage.creditsSpent} créditos
+              </span>
+            </span>
+          )}
+          <button
+            onClick={handleClear}
+            disabled={clearing || messages.length === 0}
+            style={{
+              fontSize: 12, padding: "4px 10px", borderRadius: 6,
+              border: "1px solid var(--line)", background: "transparent",
+              color: messages.length === 0 ? "var(--muted)" : "var(--text)",
+              cursor: messages.length === 0 || clearing ? "default" : "pointer",
+              opacity: messages.length === 0 ? 0.5 : 1,
+            }}
+          >
+            {clearing ? "Limpiando..." : "Limpiar historial"}
+          </button>
+        </div>
       </div>
 
       {/* Chat area */}
@@ -1096,12 +1160,21 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
                 background: "#1c3b1c", color: "#22c55e",
                 marginTop: 4, display: "inline-block",
               }}>
-                ✓ Ticket creado ({m.ticketType === "complaint" ? "queja" : m.ticketType === "bug_report" ? "problema" : m.ticketType === "help_request" ? "ayuda" : "solicitud"})
+                ✓ Ticket #{m.ticketRef} creado ({TICKET_TYPE_LABELS[m.ticketType ?? "other"] ?? "solicitud"})
+              </div>
+            )}
+            {m.eventCreated && (
+              <div style={{
+                fontSize: 11, padding: "4px 8px", borderRadius: 4,
+                background: "#1c2b3b", color: "#60a5fa",
+                marginTop: 4, display: "inline-block",
+              }}>
+                ✓ Evento agendado (simulado en modo prueba)
               </div>
             )}
             {m.tokens !== undefined && (
               <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 2 }}>
-                {m.tokens} tokens
+                {m.tokens} tokens{m.creditsUsed !== undefined ? ` · ${m.creditsUsed} créditos` : ""}
               </div>
             )}
           </div>

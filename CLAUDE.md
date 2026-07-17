@@ -55,6 +55,12 @@ Vender agentes IA verticales (especializados por nicho) + servicios fullstack. T
 ## SaaS — Stack y estructura
 - **App**: `saas/` (Next.js App Router)
 - **DB**: Supabase (PostgreSQL + RLS)
+
+### Migraciones
+Toda migración nueva va en `saas/supabase/migrations/` **y se documenta en el índice de
+`saas/supabase/migrations/README.md`, en el mismo commit**. Ahí están las convenciones
+(numeración, idempotencia, GRANTs de `service_role`) y cómo se aplican: a mano en el SQL
+Editor de Supabase, no hay CLI.
 - **Pagos**: Stripe (Checkout + Billing Portal + webhooks)
 - **Auth**: Supabase Auth (magic link)
 
@@ -85,9 +91,33 @@ Vender agentes IA verticales (especializados por nicho) + servicios fullstack. T
 - 5 tipos: leadgen, support, content, research, invoice
 - Cada agente: prompt personalizable, documentos, memoria, canales
 
+### Acciones del agente: slots + gating determinista
+Los tickets y los eventos de calendario NO los decide el texto del agente. En cada turno el
+runtime: **extrae estado de la conversación completa → crea (o no) → recién ahí responde.**
+
+- El estado se deriva de lo que dijo el CLIENTE, no de lo que escribió el agente.
+- Se piden de a un dato por mensaje (`missing[0]`). Ticket: problema → confirmación.
+  Calendario: motivo → fecha+hora → confirmación.
+- **El contacto no se pide nunca**: la conversación llega por un canal que ya identifica al
+  cliente, así que sale de `channelContactOf()` y se guarda solo. Pedirle el teléfono a
+  alguien que te escribe por WhatsApp es la clase de fricción que hace abandonar la charla.
+- El ticket/evento se crea solo con `readyToCreate` (todos los slots). Es una decisión de código.
+- El agente tiene PROHIBIDO decir que registró algo salvo que el bloque "## Estado del caso"
+  le pase un número de ticket real. Como la creación ocurre antes de responder, texto y
+  realidad no pueden desalinearse.
+- Regla de oro al tocar esto: **nunca hagas que el agente anuncie una acción que el código
+  todavía no ejecutó.** Ese fue el bug original (prometía tickets que no existían).
+
+El historial se pasa al LLM como mensajes reales (`callLLM({ history })`). Sin eso el modelo
+ve cada mensaje como el primero y colapsa cualquier flujo multi-turno en una sola respuesta.
+
 ### Archivos del sistema de agentes
+- `saas/lib/ai/llm.ts` — Caller único a Moonshot (historial, retries, parseo JSON)
+- `saas/lib/conversations.ts` — Conversaciones/historial compartido por todos los canales
 - `saas/lib/prompts.ts` — CRUD de prompts + templates base por tipo
-- `saas/lib/runtime.ts` — Ejecutor de agentes (llamadas LLM + knowledge injection)
+- `saas/lib/runtime.ts` — Ejecutor: historial + slots + creación + llamada LLM
+- `saas/lib/calendar/intent.ts` — Slots de calendario + registro de eventos por conversación
+- `saas/supabase/migrations/021_conversation_slots.sql` — conversation_id/is_test en tickets, agent_calendar_events, GRANTs de conversations/messages
 - `saas/lib/channels/whatsapp.ts` — Conector WhatsApp Business API (envío + parseo)
 - `saas/lib/channels/telegram.ts` — Conector Telegram Bot API (envío + parseo)
 - `saas/lib/knowledge/index.ts` — CRUD de documentos con soporte agent_id
@@ -99,5 +129,35 @@ Vender agentes IA verticales (especializados por nicho) + servicios fullstack. T
 - `saas/app/api/agents/[id]/run/route.ts` — API de ejecución + stats
 - `saas/app/api/webhooks/whatsapp/route.ts` — Webhook entrante WhatsApp
 - `saas/app/api/webhooks/telegram/route.ts` — Webhook entrante Telegram
+- `saas/app/api/agents/[id]/test-chat/route.ts` — GET historial / DELETE limpiar chat de prueba
 - `saas/app/agents/[id]/page.tsx` — Detail con tabs: Config, Prompt, Docs, Conversaciones
 - `9-plan-agentes.md` — Documentación completa del sistema
+
+### Chat de prueba
+Persiste como cualquier canal (`conversations.channel = 'test'`), así lo que probás es el
+mismo camino de código que corre en producción. Los tickets que genera van con `is_test = true`
+y no aparecen en la bandeja del dueño; los eventos de calendario se simulan (no se toca el
+Google Calendar real). "Limpiar historial" borra mensajes + tickets + eventos de prueba.
+
+**Cobro a costo**: no hay tope de pruebas; el saldo de créditos es el límite. Cada prueba
+cobra el costo real del LLM sin margen (`testCreditsForCost`): ~3-4 créditos por turno contra
+los 100 de `llm_simple`. Medido en julio 2026: un turno son ~2.000-2.900 tokens entre
+extracción de estado y respuesta ≈ 0,25¢. Con el plan starter (10k créditos) da ~2.500 pruebas.
+
+### Contabilidad de tokens
+Un turno hace **varias** llamadas al LLM (extracción de intención/estado + respuesta).
+`runAgent` las acumula en un `UsageAccumulator` (`lib/ai/llm.ts`) y costea sobre el total,
+cobrando **cada llamada al precio de su propio modelo**: las extracciones corren siempre en
+`moonshot-v1-8k` aunque el agente use uno caro, así que costear todo al modelo del agente
+sobrefacturaría (un research agent en 128k pagaría sus extracciones 4x de más).
+
+Al agregar una llamada nueva al LLM dentro de un turno, pasale `usage` — si no, su gasto
+queda sin registrar y sin cobrar, que es lo que pasaba con la detección de intención.
+
+### Qué se guarda en un ticket
+El ticket se crea en el turno en que el cliente confirma, así que su último mensaje es
+"sí, por favor": inútil para el dueño. Por eso `customer_message` guarda `problemQuote` —
+la frase del cliente donde contó el problema, verbatim — y no el último mensaje.
+`problemQuote` se **verifica contra la conversación** (`verifiedQuote`): un LLM parafrasea
+sin querer, y esto lo lee el dueño; si la cita no aparece textual en lo que dijo el cliente,
+se descarta y cae al mensaje más largo. `agent_summary` es el problema en una frase.

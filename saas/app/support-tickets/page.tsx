@@ -9,11 +9,23 @@ type SupportTicket = {
   customer_contact: string | null;
   customer_message: string;
   agent_summary: string | null;
+  ticket_type: string | null;
+  conversation_history: { role: "user" | "assistant"; content: string }[] | null;
   status: "pending" | "contacted" | "closed";
   notes: string | null;
   created_at: string;
   contacted_at: string | null;
   closed_at: string | null;
+};
+
+const TYPE_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
+  complaint: { label: "Queja", color: "#ef4444", bg: "#ef444420" },
+  technical_support: { label: "Soporte técnico", color: "#8b5cf6", bg: "#8b5cf620" },
+  information: { label: "Información", color: "#3b82f6", bg: "#3b82f620" },
+  special_request: { label: "Solicitud especial", color: "#06b6d4", bg: "#06b6d420" },
+  urgency: { label: "Urgente", color: "#f97316", bg: "#f9731620" },
+  feedback: { label: "Feedback", color: "#22c55e", bg: "#22c55e20" },
+  other: { label: "Otro", color: "#94a3b8", bg: "#94a3b820" },
 };
 
 type Agent = {
@@ -33,6 +45,7 @@ export default function SupportTicketsPage() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("pending");
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   async function load() {
     const [ticketsRes, agentsRes] = await Promise.all([
@@ -99,8 +112,11 @@ export default function SupportTicketsPage() {
         <div style={{ display: "grid", gap: 12 }}>
           {tickets.map((ticket) => {
             const statusConf = STATUS_CONFIG[ticket.status];
+            const typeConf = ticket.ticket_type ? TYPE_CONFIG[ticket.ticket_type] : null;
             const agentName = getAgentName(ticket.agent_id);
             const minutesAgo = Math.round((Date.now() - new Date(ticket.created_at).getTime()) / 60000);
+            const history = ticket.conversation_history ?? [];
+            const isOpen = expanded === ticket.id;
 
             return (
               <div key={ticket.id} className="card" style={{ padding: 16 }}>
@@ -112,6 +128,14 @@ export default function SupportTicketsPage() {
                     }}>
                       {statusConf.label}
                     </span>
+                    {typeConf && (
+                      <span style={{
+                        padding: "2px 8px", borderRadius: 4, fontSize: 11, fontWeight: 600,
+                        background: typeConf.bg, color: typeConf.color,
+                      }}>
+                        {typeConf.label}
+                      </span>
+                    )}
                     <span style={{ fontSize: 12, color: "var(--muted)" }}>
                       vía {agentName}
                     </span>
@@ -121,26 +145,67 @@ export default function SupportTicketsPage() {
                   </span>
                 </div>
 
-                <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 4 }}>
-                  {ticket.customer_name || "Cliente anónimo"}
-                </div>
-
-                {ticket.customer_contact && (
-                  <div style={{ fontSize: 12, color: "var(--brand)", marginBottom: 8 }}>
-                    📞 {ticket.customer_contact}
+                {/* El problema es lo primero que el dueño necesita leer */}
+                {ticket.agent_summary && (
+                  <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6, lineHeight: 1.4 }}>
+                    {ticket.agent_summary}
                   </div>
                 )}
 
-                <div style={{
-                  padding: 10, background: "#0a0e1a", borderRadius: 6,
-                  fontSize: 13, lineHeight: 1.5, marginBottom: 8,
-                }}>
-                  {ticket.customer_message}
+                <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>
+                  {ticket.customer_name || "Cliente anónimo"}
+                  {ticket.customer_contact && (
+                    <span style={{ color: "var(--brand)" }}> · {ticket.customer_contact}</span>
+                  )}
                 </div>
 
-                {ticket.agent_summary && (
-                  <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>
-                    <strong>Resumen del agente:</strong> {ticket.agent_summary.substring(0, 200)}
+                {/* En sus propias palabras */}
+                {ticket.customer_message && (
+                  <div style={{
+                    padding: 10, background: "#0a0e1a", borderRadius: 6,
+                    fontSize: 13, lineHeight: 1.5, marginBottom: 8,
+                    borderLeft: "3px solid var(--line)",
+                  }}>
+                    <div style={{ fontSize: 10, color: "var(--muted)", marginBottom: 4, textTransform: "uppercase", letterSpacing: 0.5 }}>
+                      El cliente dijo
+                    </div>
+                    {ticket.customer_message}
+                  </div>
+                )}
+
+                {history.length > 0 && (
+                  <div style={{ marginBottom: 8 }}>
+                    <button
+                      onClick={() => setExpanded(isOpen ? null : ticket.id)}
+                      style={{
+                        fontSize: 12, color: "var(--muted)", background: "transparent",
+                        border: "none", padding: 0, cursor: "pointer", textDecoration: "underline",
+                      }}
+                    >
+                      {isOpen ? "Ocultar" : "Ver"} conversación completa ({history.length} mensajes)
+                    </button>
+
+                    {isOpen && (
+                      <div style={{
+                        marginTop: 8, padding: 10, background: "#0a0e1a", borderRadius: 6,
+                        display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto",
+                      }}>
+                        {history.map((m, i) => (
+                          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-start" : "flex-end", maxWidth: "85%" }}>
+                            <div style={{ fontSize: 10, color: "var(--muted)", marginBottom: 2 }}>
+                              {m.role === "user" ? "Cliente" : "Agente"}
+                            </div>
+                            <div style={{
+                              padding: "6px 10px", borderRadius: 6, fontSize: 12, lineHeight: 1.45,
+                              background: m.role === "user" ? "#11142a" : "#1a1f36",
+                              whiteSpace: "pre-wrap",
+                            }}>
+                              {m.content}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 

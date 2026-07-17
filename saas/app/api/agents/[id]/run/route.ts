@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAgent } from "@/lib/agents";
-import { runAgent, getAgentUsageStats, TEST_MONTHLY_LIMIT } from "@/lib/runtime";
+import { runAgent, getAgentUsageStats, TEST_CREDIT_ESTIMATE } from "@/lib/runtime";
 import { getAgentPrompt } from "@/lib/prompts";
 import { getCreditBalance } from "@/lib/subscriptions";
+import { getOrCreateConversation, saveMessage, TEST_CHANNEL } from "@/lib/conversations";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -32,11 +33,10 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   const body = await req.json();
-  const { message, vars, isTest, userMessageCount } = body as {
+  const { message, vars, isTest } = body as {
     message?: string;
     vars?: Record<string, string>;
     isTest?: boolean;
-    userMessageCount?: number;
   };
 
   // Construir variables por defecto desde agent config + area
@@ -57,7 +57,26 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   try {
-    const result = await runAgent(id, user.id, agent.type, defaultVars, message, { isTest, userMessageCount });
+    // El chat de prueba persiste igual que WhatsApp/Telegram: sin conversación no hay
+    // historial, y sin historial el agente no puede sostener un flujo de varios turnos.
+    const conversation = message
+      ? await getOrCreateConversation(user.id, id, TEST_CHANNEL, user.id)
+      : null;
+
+    if (message && conversation) {
+      await saveMessage(conversation.id, "user", message);
+    }
+
+    const result = await runAgent(id, user.id, agent.type, defaultVars, message, {
+      isTest,
+      conversationId: conversation?.id,
+      conversation,
+    });
+
+    if (conversation) {
+      await saveMessage(conversation.id, "assistant", result.output);
+    }
+
     return NextResponse.json({
       output: result.output,
       tokens: result.tokens,
@@ -67,6 +86,8 @@ export async function POST(req: Request, { params }: Params) {
       is_test: isTest ?? false,
       ticket_created: result.ticketCreated ?? false,
       ticket_type: result.ticketType ?? null,
+      ticket_ref: result.ticketRef ?? null,
+      event_created: result.eventCreated ?? false,
     });
   } catch (error) {
     return NextResponse.json(
@@ -91,22 +112,30 @@ export async function GET(_req: Request, { params }: Params) {
     getCreditBalance(user.id, agent.type),
   ]);
 
-  // Contar pruebas este mes
+  // Pruebas de este mes: ya no hay tope, se informan para dar contexto de gasto
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const { count: testCount } = await (await import("@/lib/admin")).getAdmin()
+  const { data: testJobs } = await (await import("@/lib/admin")).getAdmin()
     .from("agent_jobs")
-    .select("id", { count: "exact", head: true })
+    .select("credit_cost")
     .eq("agent_id", id)
     .eq("type", "test")
     .gte("created_at", monthStart);
+
+  const testCount = testJobs?.length ?? 0;
+  const testCreditsSpent = (testJobs ?? []).reduce(
+    (sum: number, j: { credit_cost: number | null }) => sum + (j.credit_cost ?? 0),
+    0
+  );
 
   return NextResponse.json({
     stats,
     creditBalance,
     testUsage: {
-      used: testCount ?? 0,
-      limit: TEST_MONTHLY_LIMIT,
+      thisMonth: testCount,
+      creditsSpent: testCreditsSpent,
+      estimatedCost: TEST_CREDIT_ESTIMATE,
+      creditsRemaining: creditBalance.remaining,
     },
   });
 }

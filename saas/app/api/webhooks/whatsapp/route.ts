@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { runAgent } from "@/lib/runtime";
 import { deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
+import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
 import {
   verifyWhatsAppWebhook,
   parseWhatsAppMessage,
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
         welcome_message: String(agent.config?.welcome_message || ""),
       },
       msg.text,
-      { conversationId: conversation.id }
+      { conversationId: conversation.id, conversation }
     );
 
     // Guardar respuesta del asistente
@@ -156,49 +157,4 @@ async function agentHasChannel(agentId: string, channel: string) {
     .single();
 
   return !!data;
-}
-
-async function getOrCreateConversation(
-  userId: string,
-  agentId: string,
-  channel: string,
-  channelId: string
-) {
-  const { data: existing } = await getAdmin()
-    .from("conversations")
-    .select("id")
-    .eq("agent_id", agentId)
-    .eq("channel", channel)
-    .eq("channel_id", channelId)
-    .single();
-
-  if (existing) return existing;
-
-  const { data: created } = await getAdmin()
-    .from("conversations")
-    .insert({
-      user_id: userId,
-      agent_id: agentId,
-      channel,
-      channel_id: channelId,
-    })
-    .select("id")
-    .single();
-
-  return created;
-}
-
-async function saveMessage(conversationId: string, role: string, content: string) {
-  await getAdmin()
-    .from("messages")
-    .insert({
-      conversation_id: conversationId,
-      role,
-      content,
-    });
-
-  await getAdmin()
-    .from("conversations")
-    .update({ updated_at: new Date().toISOString() })
-    .eq("id", conversationId);
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { getAgent } from "@/lib/agents";
 import { getTicketsByUser, getTicketsByAgent, updateTicket, countPendingTickets } from "@/lib/support-tickets";
 
 // GET: listar tickets del usuario
@@ -12,12 +13,16 @@ export async function GET(req: Request) {
   const status = searchParams.get("status") || undefined;
   const limit = searchParams.get("limit") ? Number(searchParams.get("limit")) : 50;
   const agentId = searchParams.get("agent_id") || undefined;
+  const includeTest = searchParams.get("include_test") === "true";
 
   let tickets;
   if (agentId) {
-    tickets = await getTicketsByAgent(agentId, { status, limit });
+    // Estas queries corren con service_role (sin RLS): la pertenencia se verifica acá.
+    const agent = await getAgent(user.id, agentId);
+    if (!agent) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
+    tickets = await getTicketsByAgent(agentId, { status, limit, includeTest });
   } else {
-    tickets = await getTicketsByUser(user.id, { status, limit });
+    tickets = await getTicketsByUser(user.id, { status, limit, includeTest });
   }
 
   const pendingCount = await countPendingTickets(user.id);
@@ -43,7 +48,7 @@ export async function PUT(req: Request) {
   }
 
   try {
-    const ticket = await updateTicket(ticket_id, { status, notes });
+    const ticket = await updateTicket(ticket_id, { status, notes }, user.id);
     return NextResponse.json({ ticket });
   } catch (error) {
     return NextResponse.json(
