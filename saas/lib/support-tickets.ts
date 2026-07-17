@@ -56,34 +56,65 @@ async function callLLMForIntent(
 
 // ── Detectar si el agente quiere escalar a humano (LLM) ─────
 
-const ESCALATION_PROMPT = `Eres un analizador de intenciones. Analiza la RESPUESTA del agente de soporte y determina si indica que va a escalar a un humano o crear un ticket.
+const ESCALATION_PROMPT = `Eres un analizador de intenciones. Analiza la RESPUESTA del agente de soporte y determina si REALMENTE debe crear un ticket/escalar a humano.
+
+REGLAS ESTRICTAS - Responde true SOLO cuando TODAS se cumplan:
+1. El agente ya identificó el problema con claridad (qué pasó)
+2. El agente tiene información de contacto del cliente (nombre, email, o teléfono)
+3. El problema NO es menor (no es simple información, no es pregunta común)
+4. El agente indica explícitamente que va a crear ticket o pasar con humano
 
 Responde SOLO con un JSON válido (sin markdown):
 {
   "shouldEscalate": true/false,
-  "reason": "breve explicación"
+  "reason": "breve explicación",
+  "hasIdentifiedProblem": true/false,
+  "hasContactInfo": true/false,
+  "isMinorIssue": true/false
 }
 
-El agente debe escalar cuando:
-- Dice que va a conectar con un humano/equipo
-- Indica que va a crear un ticket
-- Reconoce que no puede resolver el problema
-- Dice que alguien se pondrá en contacto
-
 NO escalar cuando:
-- El agente está dando una respuesta satisfactoria
-- Solo está preguntando más información
-- El usuario hizo una pregunta general`;
+- El agente solo está preguntando más información
+- El agente "tomó nota" pero no confirmó el problema
+- Es un problema menor que el agente puede resolver
+- No hay información de contacto del cliente
+- El agente está confirmando recepción sin haber entendido el problema
+- Es una pregunta general o consulta de información
+- El usuario solo está expresando inconformidad leve
 
-export async function shouldEscalateToHuman(response: string): Promise<boolean> {
+EJEMPLOS de NO escalar:
+- "He tomado nota de tu mensaje" (no sabe qué pasó aún)
+- "Entiendo tu frustración, ¿podrías darme más detalles?" (preguntando info)
+- "Lamento los inconvenientes" (solo empatía, no acción)
+- "Déjame revisar eso por ti" (investigando, no escalando)
+
+EJEMPLOS de SÍ escalar:
+- "Voy a crear un ticket con tu queja sobre [problema específico]"
+- "Te voy a conectar con nuestro equipo de soporte técnico"
+- "Hemos registrado tu reclamo #1234"
+- "Nuestro equipo se pondrá en contacto contigo para resolver [problema identificado]"`;
+
+export async function shouldEscalateToHuman(response: string): Promise<{ shouldEscalate: boolean; reason?: string; hasIdentifiedProblem?: boolean; hasContactInfo?: boolean; isMinorIssue?: boolean }> {
   try {
     const result = await callLLMForIntent(ESCALATION_PROMPT, response);
     const jsonStr = result.replace(/```json?\s*/g, "").replace(/```\s*/g, "").trim();
     const parsed = JSON.parse(jsonStr);
-    return parsed.shouldEscalate === true;
+
+    // Doble verificación: solo escalar si el agente identificó el problema Y tiene contacto
+    const shouldEscalate = parsed.shouldEscalate === true
+      && parsed.hasIdentifiedProblem === true
+      && parsed.isMinorIssue !== true;
+
+    return {
+      shouldEscalate,
+      reason: parsed.reason,
+      hasIdentifiedProblem: parsed.hasIdentifiedProblem,
+      hasContactInfo: parsed.hasContactInfo,
+      isMinorIssue: parsed.isMinorIssue,
+    };
   } catch (e) {
     console.error("[support] Escalation detection error:", e);
-    return false; // Safe default: don't escalate if LLM fails
+    return { shouldEscalate: false }; // Safe default
   }
 }
 

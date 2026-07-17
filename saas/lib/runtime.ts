@@ -231,9 +231,9 @@ export async function runAgent(
 
     if (type === "support" && userMessage) {
       // SOLO crear ticket si el agente indica que va a escalar
-      const agentWantsEscalation = await shouldEscalateToHuman(response.text);
+      const escalationResult = await shouldEscalateToHuman(response.text);
 
-      if (agentWantsEscalation) {
+      if (escalationResult.shouldEscalate) {
         try {
           // Obtener historial y conteo de mensajes
           let conversationHistory: Array<{ role: "user" | "assistant"; content: string }> = [];
@@ -258,22 +258,33 @@ export async function runAgent(
             }
           }
 
-          // REGLA: Siempre requerir al menos 2 mensajes del usuario antes de crear ticket.
-          if (userMessageCount < 2) {
-            // No crear ticket
+          // REGLA ESTRICTA: Requerir al menos 3 mensajes del usuario antes de crear ticket
+          // (1ro: describe problema, 2do: da más detalles, 3ro: confirma o da contacto)
+          if (userMessageCount < 3) {
+            // No crear ticket - aún no tenemos suficiente información
             ticketCreated = false;
+            console.log(`[runtime] Ticket skipped: only ${userMessageCount} user messages (need 3+)`);
           } else {
-            // Verificar que tengamos info de contacto (nombre, email o teléfono)
-            const allText = conversationHistory.map(m => m.content).join(" ") + " " + userMessage;
-            const hasContactInfo =
-              /[a-zA-Záéíóúñ]{3,}/.test(allText) || // nombre propio (3+ letras)
-              /[\w.-]+@[\w.-]+\.\w+/.test(allText) || // email
-              /[\d\s\-+()]{7,}/.test(allText); // teléfono (7+ dígitos)
+            // Verificar que el agente realmente entendió el problema (no solo "tomé nota")
+            const agentUnderstood = escalationResult.hasIdentifiedProblem;
 
-            if (!hasContactInfo) {
-              // No hay info de contacto, no crear ticket
+            if (!agentUnderstood) {
+              // El agente no entendió el problema, no crear ticket
               ticketCreated = false;
+              console.log("[runtime] Ticket skipped: agent hasn't identified the problem");
             } else {
+              // Verificar que tengamos info de contacto (nombre, email o teléfono) - OPCIONAL pero recomendado
+              const allText = conversationHistory.map(m => m.content).join(" ") + " " + userMessage;
+              const hasContactInfo =
+                /[a-zA-Záéíóúñ]{3,}/.test(allText) || // nombre propio (3+ letras)
+                /[\w.-]+@[\w.-]+\.\w+/.test(allText) || // email
+                /[\d\s\-+()]{7,}/.test(allText); // teléfono (7+ dígitos)
+
+              // Contacto es opcional, pero registramos si lo tenemos
+              if (!hasContactInfo) {
+                console.log("[runtime] Ticket will be created without contact info (optional)");
+              }
+
               // Usar LLM para clasificar el tipo de ticket
               const ticketIntent = await detectTicketIntent(userMessage);
               ticketType = ticketIntent.ticketType || classifyTicketIntent(userMessage);
