@@ -40,6 +40,19 @@ export async function getOrCreateConversation(
     .single();
 
   if (error) {
+    // 23505 = choca con el UNIQUE(agent_id, channel, channel_id) de la 014: otro
+    // request ganó la carrera de creación (dos primeros mensajes simultáneos del mismo
+    // contacto nuevo). La fila real ya existe, releerla en vez de perder el mensaje.
+    if (error.code === "23505") {
+      const { data: retried } = await getAdmin()
+        .from("conversations")
+        .select("id, user_id, agent_id, channel, channel_id")
+        .eq("agent_id", agentId)
+        .eq("channel", channel)
+        .eq("channel_id", channelId)
+        .maybeSingle();
+      return (retried as Conversation) ?? null;
+    }
     console.error("[conversations] Error creando conversación:", error);
     return null;
   }
@@ -49,14 +62,21 @@ export async function getOrCreateConversation(
 export async function saveMessage(
   conversationId: string,
   role: "user" | "assistant",
-  content: string
-): Promise<void> {
+  content: string,
+  channelMessageId?: string
+): Promise<{ duplicate: boolean }> {
   const { error } = await getAdmin()
     .from("messages")
-    .insert({ conversation_id: conversationId, role, content });
+    .insert({ conversation_id: conversationId, role, content, channel_message_id: channelMessageId ?? null });
 
-  // Sin historial persistido el agente vuelve a ser amnésico, así que esto no se traga en silencio.
-  if (error) console.error("[conversations] Error guardando mensaje:", error);
+  if (error) {
+    // 23505 = ya existe un mensaje con este channel_message_id en la conversación:
+    // reintento de webhook (Meta reenvía si el ACK anterior tardó), no un error real.
+    if (error.code === "23505") return { duplicate: true };
+    // Sin historial persistido el agente vuelve a ser amnésico, así que esto no se traga en silencio.
+    console.error("[conversations] Error guardando mensaje:", error);
+  }
+  return { duplicate: false };
 }
 
 export async function getConversationHistory(

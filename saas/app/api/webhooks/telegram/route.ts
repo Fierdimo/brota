@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
-import { runAgent } from "@/lib/runtime";
 import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
-import {
-  parseTelegramMessage,
-  sendTelegramMessage,
-} from "@/lib/channels/telegram";
+import { enqueueTurnJob } from "@/lib/queue/turnJobs";
+import { parseTelegramMessage } from "@/lib/channels/telegram";
 
 // POST: Mensaje entrante de Telegram
 export async function POST(req: Request) {
@@ -53,27 +50,36 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    await saveMessage(conversation.id, "user", msg.text || `[${msg.type}]`);
-
-    const result = await runAgent(
-      agent.id,
-      agent.user_id,
-      agent.type,
-      {
-        business_name: String(agent.config?.business_name || ""),
-        business_type: String(agent.config?.business_type || ""),
-        city: String(agent.config?.city || ""),
-        tone: String(agent.config?.tone || "profesional"),
-        business_hours: String(agent.config?.business_hours || ""),
-        welcome_message: String(agent.config?.welcome_message || ""),
-      },
-      msg.text,
-      { conversationId: conversation.id, conversation }
+    const { duplicate } = await saveMessage(
+      conversation.id,
+      "user",
+      msg.text || `[${msg.type}]`,
+      String(msg.messageId)
     );
+    if (duplicate) return NextResponse.json({ ok: true });
 
-    await saveMessage(conversation.id, "assistant", result.output);
-
-    await sendTelegramMessage(msg.chatId, result.output, botToken);
+    // Encolar el turno: el worker (proceso separado) es quien llama a runAgent y
+    // responde. Ver el comentario equivalente en el webhook de WhatsApp.
+    await enqueueTurnJob({
+      conversationId: conversation.id,
+      agentId: agent.id,
+      userId: agent.user_id,
+      channel: "telegram",
+      payload: {
+        type: agent.type,
+        vars: {
+          business_name: String(agent.config?.business_name || ""),
+          business_type: String(agent.config?.business_type || ""),
+          city: String(agent.config?.city || ""),
+          tone: String(agent.config?.tone || "profesional"),
+          business_hours: String(agent.config?.business_hours || ""),
+          welcome_message: String(agent.config?.welcome_message || ""),
+        },
+        userMessage: msg.text,
+        conversation,
+        delivery: { channel: "telegram", to: msg.chatId, botToken },
+      },
+    });
 
     return NextResponse.json({ ok: true });
   } catch (error) {

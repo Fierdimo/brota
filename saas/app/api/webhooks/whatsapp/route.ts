@@ -1,18 +1,13 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
-import { runAgent } from "@/lib/runtime";
-import { deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
 import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
+import { enqueueTurnJob } from "@/lib/queue/turnJobs";
 import {
   verifyWhatsAppWebhook,
   parseWhatsAppMessage,
-  sendWhatsAppMessage,
 } from "@/lib/channels/whatsapp";
 
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || "growth-plan-verify";
-
-// Extra credit cost for platform-provided WhatsApp (covers Meta API costs + margin)
-const PLATFORM_WHATSAPP_CREDIT_COST = 200;
 
 // GET: Verificación del webhook (WhatsApp envía un challenge)
 export async function GET(req: Request) {
@@ -76,36 +71,44 @@ export async function POST(req: Request) {
     );
     if (!conversation) return NextResponse.json({ ok: true });
 
-    // Guardar mensaje del usuario
-    await saveMessage(conversation.id, "user", msg.text || `[${msg.type}]`);
-
-    // Ejecutar agente
-    const result = await runAgent(
-      agent.id,
-      agent.user_id,
-      agent.type,
-      {
-        business_name: String(agent.config?.business_name || ""),
-        business_type: String(agent.config?.business_type || ""),
-        city: String(agent.config?.city || ""),
-        tone: String(agent.config?.tone || "profesional"),
-        business_hours: String(agent.config?.business_hours || ""),
-        welcome_message: String(agent.config?.welcome_message || ""),
-      },
-      msg.text,
-      { conversationId: conversation.id, conversation }
+    // Guardar mensaje del usuario (con el id del canal para no procesar reintentos dos veces)
+    const { duplicate } = await saveMessage(
+      conversation.id,
+      "user",
+      msg.text || `[${msg.type}]`,
+      msg.messageId
     );
+    if (duplicate) return NextResponse.json({ ok: true });
 
-    // Guardar respuesta del asistente
-    await saveMessage(conversation.id, "assistant", result.output);
-
-    // Enviar respuesta por WhatsApp
-    await sendWhatsAppMessage(msg.from, result.output, whatsappData.credentials);
-
-    // Deduct extra credits if using platform-provided WhatsApp
-    if (whatsappData.platformProvided) {
-      await deductCredits(agent.user_id, PLATFORM_WHATSAPP_CREDIT_COST, agent.type);
-    }
+    // Encolar el turno: el worker (proceso separado) es quien llama a runAgent y
+    // responde. Esto evita bloquear el webhook con las llamadas al LLM (pueden tardar
+    // de segundos a decenas de segundos) y, vía el claim de la cola, garantiza que dos
+    // mensajes de la misma conversación nunca se procesen en paralelo.
+    await enqueueTurnJob({
+      conversationId: conversation.id,
+      agentId: agent.id,
+      userId: agent.user_id,
+      channel: "whatsapp",
+      payload: {
+        type: agent.type,
+        vars: {
+          business_name: String(agent.config?.business_name || ""),
+          business_type: String(agent.config?.business_type || ""),
+          city: String(agent.config?.city || ""),
+          tone: String(agent.config?.tone || "profesional"),
+          business_hours: String(agent.config?.business_hours || ""),
+          welcome_message: String(agent.config?.welcome_message || ""),
+        },
+        userMessage: msg.text,
+        conversation,
+        delivery: {
+          channel: "whatsapp",
+          to: msg.from,
+          credentials: whatsappData.credentials,
+          platformProvided: whatsappData.platformProvided,
+        },
+      },
+    });
 
     return NextResponse.json({ ok: true });
   } catch (error) {
