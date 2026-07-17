@@ -12,6 +12,7 @@ import {
   type TicketType,
 } from "@/lib/support-tickets";
 import { getAgentCrmConfig, pushContactToCrm, pushTicketToCrm } from "@/lib/crm";
+import { getAgentCalendarConfig, createCalendarEvent } from "@/lib/calendar";
 
 // ── Memoria por conversación ──────────────────────────────────
 
@@ -294,7 +295,7 @@ export async function runAgent(
           }
 
           // CRM sync: push ticket to CRM if configured
-          if (ticketCreated) {
+          if (ticketCreated && ticketType) {
             try {
               const crmConfig = await getAgentCrmConfig(agentId);
               if (crmConfig?.enabled && crmConfig.syncTickets) {
@@ -345,6 +346,77 @@ export async function runAgent(
         }
       } catch (crmError) {
         console.error("[runtime] CRM sync error (lead):", crmError);
+      }
+    }
+
+    // 13. Calendar sync: detectar menciones de fechas/horas y crear eventos
+    if (userMessage) {
+      try {
+        const calConfig = await getAgentCalendarConfig(agentId);
+        if (calConfig?.enabled && calConfig.autoCreateEvents) {
+          // Detectar menciones de fecha/hora en el mensaje del usuario
+          const datePatterns = [
+            /\b(\d{1,2})\s*(de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/i,
+            /\b(lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b/i,
+            /\b(hoy|mañana|manana|pasado\s+mañana)\b/i,
+            /\b(\d{1,2}):(\d{2})\s*(am|pm|horas?|hrs?)?\b/i,
+          ];
+
+          const hasDateMention = datePatterns.some((p) => p.test(userMessage));
+
+            if (hasDateMention) {
+              // Parsear fecha del mensaje (simplificado)
+              const now = new Date();
+              let eventDate = new Date(now);
+
+              // Detectar "mañana"
+              if (/mañana|manana/i.test(userMessage)) {
+                eventDate.setDate(eventDate.getDate() + 1);
+              }
+              // Detectar día de la semana
+              const dayMatch = userMessage.match(/\b(lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b/i);
+              if (dayMatch) {
+                const days: Record<string, number> = {
+                  domingo: 0, lunes: 1, martes: 2, miércoles: 3, miercoles: 3,
+                  jueves: 4, viernes: 5, sábado: 6, sabado: 6,
+                };
+                const targetDay = days[dayMatch[1].toLowerCase()];
+                if (targetDay !== undefined) {
+                  const currentDay = eventDate.getDay();
+                  let diff = targetDay - currentDay;
+                  if (diff <= 0) diff += 7;
+                  eventDate.setDate(eventDate.getDate() + diff);
+                }
+              }
+
+              // Detectar hora
+              const timeMatch = userMessage.match(/\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/i);
+              if (timeMatch) {
+                let hours = parseInt(timeMatch[1]);
+                const minutes = parseInt(timeMatch[2]);
+                const ampm = timeMatch[3]?.toLowerCase();
+                if (ampm === "pm" && hours < 12) hours += 12;
+                if (ampm === "am" && hours === 12) hours = 0;
+                eventDate.setHours(hours, minutes, 0, 0);
+              } else {
+                eventDate.setHours(10, 0, 0, 0); // Default 10:00 AM
+              }
+
+              // Solo crear evento si la fecha es en el futuro
+              if (eventDate > now) {
+                const endDate = new Date(eventDate.getTime() + (calConfig.defaultDuration || 30) * 60 * 1000);
+
+                await createCalendarEvent(userId, {
+                  summary: `Reunión agendada`,
+                  description: `Agendado automáticamente.\n\nMensaje del usuario: ${userMessage.slice(0, 200)}`,
+                  start: eventDate.toISOString(),
+                  end: endDate.toISOString(),
+                }, agentId);
+              }
+            }
+        }
+      } catch (calError) {
+        console.error("[runtime] Calendar sync error:", calError);
       }
     }
 
