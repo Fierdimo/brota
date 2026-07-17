@@ -1,0 +1,60 @@
+# Migraciones
+
+Historial de cambios de esquema de la base. **Toda migración nueva se documenta acá**, en el índice de abajo, en el mismo commit que la agrega.
+
+## Cómo se aplican
+
+No hay CLI de Supabase ni `psql` en este proyecto: se corren **a mano en Supabase → SQL Editor**, en orden numérico.
+
+1. `../schema.sql` primero, una sola vez, en una base nueva. Es la base del esquema (por eso las migraciones arrancan en `002`, no hay `001`).
+2. Después cada `NNN_*.sql` en orden, pegando el contenido en el SQL Editor.
+
+Nada verifica que una migración esté aplicada. Si el código nuevo tira `column ... does not exist` o `permission denied`, el primer sospechoso es una migración sin correr.
+
+## Convenciones para una migración nueva
+
+- **Numerar en secuencia**: `022_lo_que_hace.sql`. Nombre en snake_case, descriptivo.
+- **Idempotente siempre**: `CREATE TABLE IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`,
+  `DROP POLICY IF EXISTS` antes de `CREATE POLICY`. Se corren a mano, así que se corren dos veces.
+- **No editar migraciones ya aplicadas.** Corregir con una nueva.
+- **GRANTs para `service_role` en toda tabla nueva.** Ver el gotcha de abajo; es el error más repetido de este repo.
+- **RLS**: `ENABLE ROW LEVEL SECURITY` + política de dueño (`user_id = auth.uid()`) + política de `service_role`.
+- **Encabezado**: un comentario arriba que diga qué hace y, si aplica, por qué (qué estaba roto).
+- **Índices** para las columnas por las que el código filtra en cada request.
+- Sumar la fila al índice de abajo.
+
+## Gotcha: GRANTs de `service_role`
+
+Las políticas RLS **no** reemplazan a los GRANTs a nivel tabla. Una tabla puede tener su política
+`service_role all ...` con `using (true)` y aun así devolver `permission denied` si nunca se le
+hizo `GRANT`. Como casi todo el runtime corre con `service_role` (`getAdmin()`), una tabla sin
+GRANT es invisible para la app aunque las políticas se vean bien.
+
+Esto ya pasó tres veces: `007`, `011` y `019` son parches de GRANTs olvidados. `021` tuvo que
+arreglar `conversations` (solo tenía SELECT) y `messages` (no tenía **ningún** GRANT).
+
+## Índice
+
+| # | Archivo | Qué hace |
+|---|---------|----------|
+| — | `../schema.sql` | Base del esquema: subscriptions, agents, leads, conversations, messages, knowledge_docs |
+| 002 | `002_agent_system.sql` | Sistema de agentes v2: agent_prompts, agent_jobs, agent_channels, agent_memory, user_integrations + `agent_id` en conversations |
+| 003 | `003_credits_system.sql` | Sistema de créditos: `credit_cost` en agent_jobs + tabla credit_history |
+| 004 | `004_per_agent_credits.sql` | Créditos por suscripción en vez de globales: `credits_used`/`credits_limit` en subscriptions |
+| 005 | `005_dedup_subscriptions.sql` | Limpia suscripciones duplicadas |
+| 006 | `006_memory_per_conversation.sql` | `conversation_id` en agent_memory (NULL = memoria global del agente) |
+| 007 | `007_grant_service_role_permissions.sql` | GRANTs olvidados en la migración 002 |
+| 008 | `008_support_tickets.sql` | Tabla support_tickets (escalación a humano) |
+| 009 | `009_update_models_to_moonshot.sql` | Migra los prompts existentes de modelos OpenAI a Moonshot |
+| 010 | `010_create_documents_bucket.sql` | Bucket de storage para documentos |
+| 011 | `011_add_delete_grants.sql` | GRANTs de DELETE olvidados |
+| 012 | `012_add_conversation_history_to_tickets.sql` | `conversation_history` (jsonb) en support_tickets |
+| 013 | `013_add_ticket_type.sql` | `ticket_type` en support_tickets |
+| 014 | `014_fix_conversations_unique_constraint.sql` | Unicidad por (agent, channel, channel_id): permite que el mismo usuario hable con varios agentes |
+| 015 | `015_credit_purchases.sql` | Tabla credit_purchases (compras one-time que suman al límite) |
+| 016 | `016_whatsapp_line_requests.sql` | Pedidos de líneas de WhatsApp provistas por la plataforma |
+| 017 | `017_admins_table.sql` | Tabla admins (control de acceso al panel) |
+| 018 | `018_agent_api_keys_and_crm.sql` | agent_api_keys + crm_integrations + crm_sync_logs |
+| 019 | `019_grant_api_keys_crm.sql` | GRANTs de las tablas de 018 |
+| 020 | `020_google_calendar.sql` | google_calendar_integrations (conexión OAuth por usuario) |
+| 021 | `021_conversation_slots.sql` | Slot-filling de tickets/calendario: `conversation_id` + `is_test` en support_tickets, tabla agent_calendar_events, GRANTs de conversations/messages |
