@@ -7,6 +7,7 @@ import {
   shouldEscalateToHuman,
   createEscalationTicket,
   notifyOwnerOfTicket,
+  detectTicketIntent,
   classifyTicketIntent,
   generateTicketConfirmation,
   type TicketType,
@@ -230,7 +231,7 @@ export async function runAgent(
 
     if (type === "support" && userMessage) {
       // SOLO crear ticket si el agente indica que va a escalar
-      const agentWantsEscalation = shouldEscalateToHuman(response.text);
+      const agentWantsEscalation = await shouldEscalateToHuman(response.text);
 
       if (agentWantsEscalation) {
         try {
@@ -273,7 +274,9 @@ export async function runAgent(
               // No hay info de contacto, no crear ticket
               ticketCreated = false;
             } else {
-              ticketType = classifyTicketIntent(userMessage);
+              // Usar LLM para clasificar el tipo de ticket
+              const ticketIntent = await detectTicketIntent(userMessage);
+              ticketType = ticketIntent.ticketType || classifyTicketIntent(userMessage);
 
               const ticket = await createEscalationTicket({
                 agentId,

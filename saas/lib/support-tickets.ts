@@ -19,117 +19,147 @@ export type SupportTicket = {
   updated_at: string;
 };
 
-// ── Detectar si el agente quiere escalar a humano ────────────
-
-const ESCALATION_PATTERNS = [
-  // El agente indica que va a escalar/transferir
-  /conect[ae]r?\s+con\s+un\s+humano/i,
-  /hablar\s+con\s+un\s+humano/i,
-  /hablar\s+con\s+alguien/i,
-  /.transferir\s+con/i,
-  /escalar\s+a/i,
-  /te\s+paso\s+con/i,
-  /te\s+conecto\s+con/i,
-  /un\s+humano\s+puede\s+ayudarte/i,
-  /alguien\s+de\s+nuestro\s+equipo/i,
-  // El agente indica que va a crear/registrar un ticket
-  /voy\s+a\s+crear\s+(un\s+)?ticket/i,
-  /crear[eé]?\s+(un\s+)?ticket/i,
-  /abrir[eé]?\s+(un\s+)?ticket/i,
-  /registr[oa]r?\s+(tu\s+)?(queja|ticket|reclamo)/i,
-  /he\s+registrado\s+(tu|su)/i,
-  /he\s+tomado\s+nota/i,
-  /ticket\s+registrado/i,
-  /tu\s+ticket/i,
-  /nuestro\s+equipo\s+se\s+pondr[áa]\s+en\s+contacto/i,
-  // El agente reconoce que no puede resolver
-  /no\s+tengo\s+(esa\s+)?información/i,
-  /no\s+puedo\s+ayudarte?\s+con\s+esto/i,
-  /no\s+soy\s+capaz\s+de/i,
-  /necesitás\s+hablar\s+con/i,
-];
-
-export function shouldEscalateToHuman(response: string): boolean {
-  return ESCALATION_PATTERNS.some((pattern) => pattern.test(response));
-}
-
-// ── Detectar intención del usuario de crear ticket ───────────
-
-const TICKET_INTENT_PATTERNS = [
-  // Quejas
-  /queja/i,
-  /reclamo/i,
-  /denuncia/i,
-  /no\s+estoy\s+satisfecho/i,
-  /no\s+me\s+gusta/i,
-  /muy\s+mal\s+servicio/i,
-  /pésimo/i,
-  /terrible/i,
-  /horrible/i,
-  /estafa/i,
-  /robo/i,
-  // Solicitar humano
-  /hablar\s+con\s+un\s+humano/i,
-  /hablar\s+con\s+alguien/i,
-  /necesito\s+ayuda\s+humana/i,
-  /soporte\s+humano/i,
-  /atención\s+al\s+cliente/i,
-  /servicio\s+al\s+cliente/i,
-  // Crear ticket explícitamente
-  /crear\s+ticket/i,
-  /abrir\s+ticket/i,
-  /generar\s+ticket/i,
-  /necesito\s+un\s+ticket/i,
-  /poner\s+un\s+ticket/i,
-  /hacer\s+un\s+ticket/i,
-  // Solicitar ayuda específica
-  /ayuda\s+con\s+un\s+problema/i,
-  /tengo\s+un\s+problema/i,
-  /no\s+funciona/i,
-  /está\s+roto/i,
-  /no\s+me\s+deja/i,
-  /error/i,
-  /falla/i,
-];
-
-export function detectTicketIntent(userMessage: string): boolean {
-  return TICKET_INTENT_PATTERNS.some((pattern) => pattern.test(userMessage));
-}
-
-// ── Extraer tipo de ticket del mensaje ───────────────────────
-
 export type TicketType = "complaint" | "technical_support" | "information" | "special_request" | "urgency" | "feedback" | "other";
 
+// ── LLM Call helper (imported from runtime to avoid circular deps) ──
+
+const MOONSHOT_API_URL = "https://api.moonshot.ai/v1/chat/completions";
+
+async function callLLMForIntent(
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<string> {
+  const apiKey = process.env.MOONSHOT_API_KEY;
+  if (!apiKey) throw new Error("MOONSHOT_API_KEY no configurada");
+
+  const res = await fetch(MOONSHOT_API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: "moonshot-v1-8k",
+      temperature: 0.1,
+      max_tokens: 300,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+    }),
+  });
+
+  if (!res.ok) throw new Error(`LLM error ${res.status}`);
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content || "";
+}
+
+// ── Detectar si el agente quiere escalar a humano (LLM) ─────
+
+const ESCALATION_PROMPT = `Eres un analizador de intenciones. Analiza la RESPUESTA del agente de soporte y determina si indica que va a escalar a un humano o crear un ticket.
+
+Responde SOLO con un JSON válido (sin markdown):
+{
+  "shouldEscalate": true/false,
+  "reason": "breve explicación"
+}
+
+El agente debe escalar cuando:
+- Dice que va a conectar con un humano/equipo
+- Indica que va a crear un ticket
+- Reconoce que no puede resolver el problema
+- Dice que alguien se pondrá en contacto
+
+NO escalar cuando:
+- El agente está dando una respuesta satisfactoria
+- Solo está preguntando más información
+- El usuario hizo una pregunta general`;
+
+export async function shouldEscalateToHuman(response: string): Promise<boolean> {
+  try {
+    const result = await callLLMForIntent(ESCALATION_PROMPT, response);
+    const jsonStr = result.replace(/```json?\s*/g, "").replace(/```\s*/g, "").trim();
+    const parsed = JSON.parse(jsonStr);
+    return parsed.shouldEscalate === true;
+  } catch (e) {
+    console.error("[support] Escalation detection error:", e);
+    return false; // Safe default: don't escalate if LLM fails
+  }
+}
+
+// ── Detectar intención del usuario de crear ticket (LLM) ─────
+
+const TICKET_INTENT_PROMPT = `Eres un analizador de intenciones. Analiza el mensaje del usuario y determina si quiere crear un ticket de soporte/queja.
+
+Responde SOLO con un JSON válido (sin markdown):
+{
+  "wantsTicket": true/false,
+  "ticketType": "complaint|technical_support|information|special_request|urgency|feedback|other",
+  "summary": "resumen breve del problema"
+}
+
+El usuario quiere ticket cuando:
+- Expresa una queja o reclamo
+- Reporta un problema técnico
+- Pide hablar con soporte/humano
+- Necesita ayuda con algo específico que no se resolvió
+- Solicita acción específica (reembolso, cambio, etc.)
+
+NO es ticket cuando:
+- Es una pregunta general
+- Solo quiere información
+- Es una conversación casual
+- El problema ya se resolvió
+
+Tipos:
+- complaint: queja, reclamo, insatisfacción
+- technical_support: error, bug, algo no funciona
+- information: pregunta, consulta
+- special_request: solicitud específica (reembolso, cambio, cancelación)
+- urgency: problema urgente, emergencia
+- feedback: sugerencia, opinión
+- other: otro`;
+
+export async function detectTicketIntent(userMessage: string): Promise<{ wantsTicket: boolean; ticketType?: TicketType; summary?: string }> {
+  try {
+    const result = await callLLMForIntent(TICKET_INTENT_PROMPT, userMessage);
+    const jsonStr = result.replace(/```json?\s*/g, "").replace(/```\s*/g, "").trim();
+    const parsed = JSON.parse(jsonStr);
+
+    return {
+      wantsTicket: parsed.wantsTicket === true,
+      ticketType: parsed.ticketType as TicketType | undefined,
+      summary: parsed.summary || undefined,
+    };
+  } catch (e) {
+    console.error("[support] Ticket intent detection error:", e);
+    return { wantsTicket: false };
+  }
+}
+
+// ── Clasificar tipo de ticket (ya no se usa directamente, integrado en detectTicketIntent) ──
+
 export function classifyTicketIntent(userMessage: string): TicketType {
+  // Fallback synchronous por si se necesita en contexto sin LLM
   const lower = userMessage.toLowerCase();
 
-  // Urgencia (primero porque puede superponerse con otros)
   if (/urgente|urgencia|ya|rápido|esperando|hace\s+horas|inmediato|emergencia/i.test(lower)) {
     return "urgency";
   }
-  // Queja/reclamo
   if (/queja|reclamo|denuncia|satisfecho|gusta|mal\s+servicio|pésimo|terrible|horrible|estafa|robo|malo|muy\s+mal/i.test(lower)) {
     return "complaint";
   }
-  // Soporte técnico
   if (/no\s+funciona|roto|no\s+me\s+deja|error|falla|bug|técnic|app\s+no|sistema\s+no|no\s+carga|no\s+abre|lento/i.test(lower)) {
     return "technical_support";
   }
-  // Feedback/sugerencia
   if (/sugerencia|sugerir|deberían|deberia|mejora|opinion|opinión|feedback|qué\s+opinas|recomendaci/i.test(lower)) {
     return "feedback";
   }
-  // Solicitud especial
   if (/factura|cambio|modific|cancelar|suspender|reembolso|devoluci|cuenta|datos|información\s+personal/i.test(lower)) {
     return "special_request";
   }
-  // Información
   if (/información|info|pregunta|consulta|horario|dirección|teléfono|precio|costo|disponib/i.test(lower)) {
     return "information";
-  }
-  // Pedir humano (default a other)
-  if (/hablar\s+con|humano|ayuda\s+humana|soporte|atención|servicio|ticket/i.test(lower)) {
-    return "other";
   }
   return "other";
 }
