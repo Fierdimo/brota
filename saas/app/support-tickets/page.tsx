@@ -12,6 +12,7 @@ type SupportTicket = {
   ticket_type: string | null;
   conversation_history: { role: "user" | "assistant"; content: string }[] | null;
   status: "pending" | "contacted" | "closed";
+  is_test: boolean;
   notes: string | null;
   created_at: string;
   contacted_at: string | null;
@@ -46,10 +47,12 @@ export default function SupportTicketsPage() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("pending");
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Visibles por defecto: si se ocultan, quien prueba el agente no ve nunca sus tickets.
+  const [showTest, setShowTest] = useState(true);
 
   async function load() {
     const [ticketsRes, agentsRes] = await Promise.all([
-      fetch(`/api/support-tickets?status=${filter}`),
+      fetch(`/api/support-tickets?status=${filter}&include_test=${showTest}`),
       fetch("/api/agents"),
     ]);
     const ticketsData = await ticketsRes.json();
@@ -59,7 +62,7 @@ export default function SupportTicketsPage() {
     setLoading(false);
   }
 
-  useEffect(() => { load(); }, [filter]);
+  useEffect(() => { load(); }, [filter, showTest]);
 
   async function updateTicket(ticketId: string, status: "contacted" | "closed", notes?: string) {
     await fetch("/api/support-tickets", {
@@ -91,7 +94,7 @@ export default function SupportTicketsPage() {
       </div>
 
       {/* Filtros */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 20, alignItems: "center" }}>
         {(["pending", "contacted", "closed"] as const).map((status) => (
           <button
             key={status}
@@ -102,6 +105,19 @@ export default function SupportTicketsPage() {
             {STATUS_CONFIG[status].label}
           </button>
         ))}
+
+        <label style={{
+          marginLeft: "auto", fontSize: 12, color: "var(--muted)",
+          display: "flex", alignItems: "center", gap: 6, cursor: "pointer",
+        }}>
+          <input
+            type="checkbox"
+            checked={showTest}
+            onChange={(e) => setShowTest(e.target.checked)}
+            style={{ cursor: "pointer" }}
+          />
+          Mostrar pruebas
+        </label>
       </div>
 
       {tickets.length === 0 ? (
@@ -134,6 +150,14 @@ export default function SupportTicketsPage() {
                         background: typeConf.bg, color: typeConf.color,
                       }}>
                         {typeConf.label}
+                      </span>
+                    )}
+                    {ticket.is_test && (
+                      <span style={{
+                        padding: "2px 8px", borderRadius: 4, fontSize: 11, fontWeight: 600,
+                        background: "#94a3b820", color: "#94a3b8", border: "1px dashed #94a3b8",
+                      }}>
+                        Prueba
                       </span>
                     )}
                     <span style={{ fontSize: 12, color: "var(--muted)" }}>

@@ -139,6 +139,11 @@ mismo camino de código que corre en producción. Los tickets que genera van con
 y no aparecen en la bandeja del dueño; los eventos de calendario se simulan (no se toca el
 Google Calendar real). "Limpiar historial" borra mensajes + tickets + eventos de prueba.
 
+Los tickets de prueba **se ven** en `/support-tickets` con badge "Prueba" y un toggle
+"Mostrar pruebas" (default ON): ocultarlos por defecto los volvía invisibles justo para quien
+está probando el agente, que es el único que los genera. El contador del dashboard sí los
+excluye — ahí van los casos reales que piden atención.
+
 **Cobro a costo**: no hay tope de pruebas; el saldo de créditos es el límite. Cada prueba
 cobra el costo real del LLM sin margen (`testCreditsForCost`): ~3-4 créditos por turno contra
 los 100 de `llm_simple`. Medido en julio 2026: un turno son ~2.000-2.900 tokens entre
