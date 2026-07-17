@@ -1,31 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
-
-// Supported CRM providers
-export const CRM_PROVIDERS = {
-  hubspot: {
-    name: "HubSpot",
-    authUrl: "https://app.hubspot.com/oauth/authorize",
-    tokenUrl: "https://api.hubapi.com/oauth/v1/token",
-    scopes: ["contacts", "tickets"],
-    baseUrl: "https://api.hubapi.com",
-  },
-  pipedrive: {
-    name: "Pipedrive",
-    authUrl: "https://oauth.pipedrive.com/oauth/authorize",
-    tokenUrl: "https://oauth.pipedrive.com/oauth/token",
-    scopes: ["contacts", "deals", "activities"],
-    baseUrl: "https://api.pipedrive.com/v1",
-  },
-  salesforce: {
-    name: "Salesforce",
-    authUrl: "https://login.salesforce.com/services/oauth2/authorize",
-    tokenUrl: "https://login.salesforce.com/services/oauth2/token",
-    scopes: ["api", "refresh_token"],
-    baseUrl: "",
-  },
-};
+import { CRM_PROVIDERS } from "@/lib/crm";
 
 // GET: List CRM integrations for user
 export async function GET() {
