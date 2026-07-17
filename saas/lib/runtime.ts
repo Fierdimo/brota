@@ -349,71 +349,31 @@ export async function runAgent(
       }
     }
 
-    // 13. Calendar sync: detectar menciones de fechas/horas y crear eventos
+    // 13. Calendar sync: detectar intención de calendario con LLM
     if (userMessage) {
       try {
         const calConfig = await getAgentCalendarConfig(agentId);
         if (calConfig?.enabled && calConfig.autoCreateEvents) {
-          // Detectar menciones de fecha/hora en el mensaje del usuario
-          const datePatterns = [
-            /\b(\d{1,2})\s*(de\s+)?(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/i,
-            /\b(lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b/i,
-            /\b(hoy|mañana|manana|pasado\s+mañana)\b/i,
-            /\b(\d{1,2}):(\d{2})\s*(am|pm|horas?|hrs?)?\b/i,
-          ];
+          const calIntent = await detectCalendarIntent(userMessage);
 
-          const hasDateMention = datePatterns.some((p) => p.test(userMessage));
+          if (calIntent.isEventRequest && calIntent.date) {
+            const now = new Date();
+            const eventDate = new Date(calIntent.date);
 
-            if (hasDateMention) {
-              // Parsear fecha del mensaje (simplificado)
-              const now = new Date();
-              let eventDate = new Date(now);
+            // Solo crear evento si la fecha es en el futuro (mínimo 5 min)
+            if (eventDate.getTime() > now.getTime() + 5 * 60 * 1000) {
+              const endDate = new Date(eventDate.getTime() + (calIntent.duration || calConfig.defaultDuration || 30) * 60 * 1000);
 
-              // Detectar "mañana"
-              if (/mañana|manana/i.test(userMessage)) {
-                eventDate.setDate(eventDate.getDate() + 1);
-              }
-              // Detectar día de la semana
-              const dayMatch = userMessage.match(/\b(lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)\b/i);
-              if (dayMatch) {
-                const days: Record<string, number> = {
-                  domingo: 0, lunes: 1, martes: 2, miércoles: 3, miercoles: 3,
-                  jueves: 4, viernes: 5, sábado: 6, sabado: 6,
-                };
-                const targetDay = days[dayMatch[1].toLowerCase()];
-                if (targetDay !== undefined) {
-                  const currentDay = eventDate.getDay();
-                  let diff = targetDay - currentDay;
-                  if (diff <= 0) diff += 7;
-                  eventDate.setDate(eventDate.getDate() + diff);
-                }
-              }
-
-              // Detectar hora
-              const timeMatch = userMessage.match(/\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/i);
-              if (timeMatch) {
-                let hours = parseInt(timeMatch[1]);
-                const minutes = parseInt(timeMatch[2]);
-                const ampm = timeMatch[3]?.toLowerCase();
-                if (ampm === "pm" && hours < 12) hours += 12;
-                if (ampm === "am" && hours === 12) hours = 0;
-                eventDate.setHours(hours, minutes, 0, 0);
-              } else {
-                eventDate.setHours(10, 0, 0, 0); // Default 10:00 AM
-              }
-
-              // Solo crear evento si la fecha es en el futuro
-              if (eventDate > now) {
-                const endDate = new Date(eventDate.getTime() + (calConfig.defaultDuration || 30) * 60 * 1000);
-
-                await createCalendarEvent(userId, {
-                  summary: `Reunión agendada`,
-                  description: `Agendado automáticamente.\n\nMensaje del usuario: ${userMessage.slice(0, 200)}`,
-                  start: eventDate.toISOString(),
-                  end: endDate.toISOString(),
-                }, agentId);
-              }
+              await createCalendarEvent(userId, {
+                summary: calIntent.summary || "Reunión",
+                description: calIntent.description || `Agendado automáticamente.\n\nMensaje: ${userMessage.slice(0, 300)}`,
+                start: eventDate.toISOString(),
+                end: endDate.toISOString(),
+                attendees: calIntent.attendees || undefined,
+                location: calIntent.location || undefined,
+              }, agentId);
             }
+          }
         }
       } catch (calError) {
         console.error("[runtime] Calendar sync error:", calError);
@@ -515,6 +475,102 @@ async function callLLM(
   }
 
   throw new Error("LLM API error desconocido");
+}
+
+// ── Detectar intención de calendario con LLM ───────────────
+
+type CalendarIntent = {
+  isEventRequest: boolean;
+  date: string | null; // ISO string
+  summary: string | null;
+  description: string | null;
+  duration: number | null; // minutes
+  attendees: string[] | null;
+  location: string | null;
+};
+
+const CALENDAR_INTENT_PROMPT = `Eres un analizador de intenciones. Analiza el mensaje del usuario y determina si quiere agendar un evento/reunión.
+
+Si el usuario quiere agendar un evento, responde SOLO con un JSON válido (sin markdown, sin \`\`\`):
+{
+  "isEventRequest": true,
+  "date": "YYYY-MM-DDTHH:MM:SS",
+  "summary": "título del evento",
+  "description": "descripción breve",
+  "duration": 30,
+  "attendees": [],
+  "location": null
+}
+
+Si NO es un request de evento, responde:
+{"isEventRequest": false}
+
+REGLAS:
+- "mañana" = día siguiente a hoy
+- "pasado mañana" = 2 días después
+- Días de la semana = próximo ese día
+- Si no hay hora específica, usar 10:00
+- duration = minutos (default 30)
+- Si menciona personas como "con Juan", "invitar a María", agregar email si lo provee, si no, solo el nombre
+- Si no hay fecha/hora clara, isEventRequest = false
+- NO inventes fechas, solo usa lo que el usuario menciona explícitamente
+- HOY es: `;
+
+function buildCalendarPrompt(): string {
+  const now = new Date();
+  const options: Intl.DateTimeFormatOptions = {
+    weekday: "long", year: "numeric", month: "long", day: "numeric",
+    hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+  };
+  const todayStr = now.toLocaleString("es-ES", options);
+  return CALENDAR_INTENT_PROMPT + todayStr;
+}
+
+async function detectCalendarIntent(userMessage: string): Promise<CalendarIntent> {
+  const defaultIntent: CalendarIntent = {
+    isEventRequest: false,
+    date: null,
+    summary: null,
+    description: null,
+    duration: null,
+    attendees: null,
+    location: null,
+  };
+
+  try {
+    const systemPrompt = buildCalendarPrompt();
+    const response = await callLLM(
+      "moonshot-v1-8k",
+      systemPrompt,
+      userMessage,
+      0.1,
+      300,
+      1
+    );
+
+    // Parsear JSON de la respuesta
+    const text = response.text.trim();
+    // Remover markdown code blocks si existen
+    const jsonStr = text.replace(/```json?\s*/g, "").replace(/```\s*/g, "").trim();
+    const parsed = JSON.parse(jsonStr);
+
+    if (!parsed.isEventRequest) {
+      return defaultIntent;
+    }
+
+    return {
+      isEventRequest: true,
+      date: parsed.date || null,
+      summary: parsed.summary || null,
+      description: parsed.description || null,
+      duration: parsed.duration || null,
+      attendees: Array.isArray(parsed.attendees) ? parsed.attendees : null,
+      location: parsed.location || null,
+    };
+  } catch (e) {
+    console.error("[runtime] Calendar intent detection error:", e);
+    return defaultIntent;
+  }
 }
 
 // ── Obtener jobs de un agente ─────────────────────────────────
