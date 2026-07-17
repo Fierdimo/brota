@@ -751,6 +751,7 @@ function TicketsTab({ agentId }: { agentId: string }) {
     ticket_type: string | null;
     conversation_history: Array<{ role: "user" | "assistant"; content: string }> | null;
     status: "pending" | "contacted" | "closed";
+    is_test: boolean;
     notes: string | null;
     created_at: string;
     contacted_at: string | null;
@@ -759,17 +760,20 @@ function TicketsTab({ agentId }: { agentId: string }) {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>("pending");
   const [expandedTicket, setExpandedTicket] = useState<string | null>(null);
+  // Visibles por defecto: los tickets del chat de prueba los genera quien está probando
+  // este agente, justo acá al lado. Ocultarlos hacía que la lista se viera siempre vacía.
+  const [showTest, setShowTest] = useState(true);
 
   async function loadTickets() {
     try {
-      const res = await fetch(`/api/support-tickets?agent_id=${agentId}&status=${filter}`);
+      const res = await fetch(`/api/support-tickets?agent_id=${agentId}&status=${filter}&include_test=${showTest}`);
       const data = await res.json();
       setTickets(data.tickets || []);
     } catch { /* ignore */ }
     setLoading(false);
   }
 
-  useEffect(() => { loadTickets(); }, [agentId, filter]);
+  useEffect(() => { loadTickets(); }, [agentId, filter, showTest]);
 
   async function updateTicket(ticketId: string, status: "contacted" | "closed") {
     await fetch("/api/support-tickets", {
@@ -805,7 +809,7 @@ function TicketsTab({ agentId }: { agentId: string }) {
       </p>
 
       {/* Filtros */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+      <div style={{ display: "flex", gap: 8, marginBottom: 16, alignItems: "center" }}>
         {["pending", "contacted", "closed"].map((status) => (
           <button
             key={status}
@@ -821,6 +825,19 @@ function TicketsTab({ agentId }: { agentId: string }) {
             {STATUS_CONFIG[status].label}
           </button>
         ))}
+
+        <label style={{
+          marginLeft: "auto", fontSize: 12, color: "var(--muted)",
+          display: "flex", alignItems: "center", gap: 6, cursor: "pointer",
+        }}>
+          <input
+            type="checkbox"
+            checked={showTest}
+            onChange={(e) => setShowTest(e.target.checked)}
+            style={{ cursor: "pointer" }}
+          />
+          Mostrar pruebas
+        </label>
       </div>
 
       {/* Lista de tickets */}
@@ -843,6 +860,15 @@ function TicketsTab({ agentId }: { agentId: string }) {
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 4 }}>
+                  {ticket.is_test && (
+                    <span style={{
+                      fontSize: 11, padding: "2px 8px", borderRadius: 4,
+                      background: "#94a3b820", color: "#94a3b8",
+                      border: "1px dashed #94a3b8",
+                    }}>
+                      Prueba
+                    </span>
+                  )}
                   {ticket.ticket_type && TYPE_CONFIG[ticket.ticket_type] && (
                     <span style={{
                       fontSize: 11, padding: "2px 8px", borderRadius: 4,
