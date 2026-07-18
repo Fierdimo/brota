@@ -31,11 +31,12 @@ export async function GET(_req: Request, { params }: Params) {
   const template = DEFAULT_PROMPTS[agent.type];
   const basePrompt = template?.system_prompt || "";
 
-  // Auto-migrar prompt de soporte: si el system_prompt NO empieza con el template actual,
-  // significa que está desactualizado. Reconstruir con el template nuevo + sub_prompt viejo.
-  if (prompt && agent.type === "support" && basePrompt && !prompt.system_prompt.startsWith(basePrompt)) {
+  // Auto-migrar: si el system_prompt guardado NO empieza con el template actual del tipo,
+  // significa que DEFAULT_PROMPTS cambió desde que se creó este agente (ej. un fix de
+  // prompt). Reconstruir con el template nuevo + el sub_prompt propio del usuario, para
+  // los 5 tipos por igual — antes esto solo corría para "support".
+  if (prompt && basePrompt && !prompt.system_prompt.startsWith(basePrompt)) {
     // Extraer sub_prompt viejo (todo lo que esté después del viejo base)
-    const oldBaseMatch = prompt.system_prompt.match(/^[\s\S]*?(?=## Manejo de tickets|## Configuración|$)/);
     let oldSubPrompt = "";
     const configIdx = prompt.system_prompt.indexOf("## Configuración adicional del agente");
     if (configIdx >= 0) {

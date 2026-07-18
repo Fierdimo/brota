@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAgent } from "@/lib/agents";
 import { runAgent, getAgentUsageStats, TEST_CREDIT_ESTIMATE } from "@/lib/runtime";
-import { getAgentPrompt } from "@/lib/prompts";
+import { getAgentPrompt, agentConfigToVars } from "@/lib/prompts";
 import { getCreditBalance } from "@/lib/subscriptions";
 import { getOrCreateConversation, saveMessage, TEST_CHANNEL } from "@/lib/conversations";
 
@@ -39,22 +39,15 @@ export async function POST(req: Request, { params }: Params) {
     isTest?: boolean;
   };
 
-  // Construir variables por defecto desde agent config + area
+  // Construir variables desde agent.config (arrays/números/booleanos incluidos, no solo
+  // strings) y dejar que las vars explícitas del request pisen lo que traiga config.
   const defaultVars: Record<string, string> = {
-    business_name: String(agent.config?.business_name || ""),
-    business_type: String(agent.config?.business_type || ""),
-    city: String(agent.config?.city || ""),
+    business_name: "",
+    business_type: "",
+    city: "",
+    ...agentConfigToVars(agent.config),
     ...(vars || {}),
   };
-
-  // Agregar variables del agent config
-  if (agent.config) {
-    for (const [key, value] of Object.entries(agent.config)) {
-      if (typeof value === "string" && !defaultVars[key]) {
-        defaultVars[key] = value;
-      }
-    }
-  }
 
   try {
     // El chat de prueba persiste igual que WhatsApp/Telegram: sin conversación no hay

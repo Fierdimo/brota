@@ -55,9 +55,6 @@ Reglas:
 - Horario de atención: {{business_hours}}
 - {{extra_instructions}}
 
-Sobre {{business_name}}:
-{{knowledge_context}}
-
 ## Cómo funcionan los tickets acá
 
 Vos NO creás tickets. No tenés esa capacidad.
@@ -111,10 +108,7 @@ Reglas:
 - Generá posts optimizados para cada plataforma
 - Incluí hashtags relevantes
 - Respetá el límite de caracteres por plataforma
-- {{extra_instructions}}
-
-Sobre el negocio:
-{{knowledge_context}}`,
+- {{extra_instructions}}`,
     user_prompt_template:
       "Generá contenido para esta ocasión/tema: {{topic}}. Fecha: {{date}}.",
     temperature: 0.8,
@@ -159,10 +153,7 @@ Reglas:
 - Calculá impuestos según la jurisdicción
 - Enviá recordatorios amables pero firmes
 - Registá estados de pago
-- {{extra_instructions}}
-
-Datos del negocio:
-{{knowledge_context}}`,
+- {{extra_instructions}}`,
     user_prompt_template: null,
     temperature: 0.3,
     model: "moonshot-v1-8k",
@@ -215,12 +206,29 @@ export async function initAgentPrompt(agentId: string, agentType: string): Promi
 
 // ── Renderizado de templates ──────────────────────────────────
 
+// Reemplaza TODO {{key}} en una sola pasada, incluso si `vars` no trae esa key —
+// una var faltante cae a "" en vez de dejar el placeholder literal en lo que lee el LLM.
 export function renderTemplate(template: string, vars: Record<string, string>): string {
-  let result = template;
-  for (const [key, value] of Object.entries(vars)) {
-    result = result.replaceAll(`{{${key}}}`, value ?? "");
+  return template.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => vars[key] ?? "");
+}
+
+// Convierte agent.config (JSONB con tipos mixtos) en vars para renderTemplate: strings
+// tal cual, arrays unidos por coma, números/booleanos a string. Objetos anidados (ej.
+// config.calendar, config.crm) se ignoran: no hay ningún placeholder que los use.
+export function agentConfigToVars(config: Record<string, unknown> | null | undefined): Record<string, string> {
+  const vars: Record<string, string> = {};
+  if (!config) return vars;
+
+  for (const [key, value] of Object.entries(config)) {
+    if (typeof value === "string") {
+      vars[key] = value;
+    } else if (Array.isArray(value)) {
+      vars[key] = value.map((v) => String(v)).join(", ");
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      vars[key] = String(value);
+    }
   }
-  return result;
+  return vars;
 }
 
 export async function buildAgentPrompt(

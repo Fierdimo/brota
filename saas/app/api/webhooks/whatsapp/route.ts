@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
 import { enqueueTurnJob } from "@/lib/queue/turnJobs";
+import { agentConfigToVars } from "@/lib/prompts";
 import {
   verifyWhatsAppWebhook,
   parseWhatsAppMessage,
@@ -91,14 +92,10 @@ export async function POST(req: Request) {
       channel: "whatsapp",
       payload: {
         type: agent.type,
-        vars: {
-          business_name: String(agent.config?.business_name || ""),
-          business_type: String(agent.config?.business_type || ""),
-          city: String(agent.config?.city || ""),
-          tone: String(agent.config?.tone || "profesional"),
-          business_hours: String(agent.config?.business_hours || ""),
-          welcome_message: String(agent.config?.welcome_message || ""),
-        },
+        // Todo agent.config (incluidos arrays como topics/platforms/focus_areas, no solo
+        // los 6 campos genéricos) llega como vars — antes solo los tipos support/leadgen
+        // recibían configuración propia por este canal.
+        vars: { tone: "profesional", ...agentConfigToVars(agent.config) },
         userMessage: msg.text,
         conversation,
         delivery: {
