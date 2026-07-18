@@ -60,14 +60,15 @@ export default function AdminLoginPage() {
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      background: "#0a0d18",
+      background: "var(--bg)",
     }}>
       <div style={{
         width: 360,
         padding: 32,
-        background: "#11142a",
+        background: "var(--card)",
         borderRadius: 12,
         border: "1px solid var(--line)",
+        boxShadow: "var(--shadow-md)",
       }}>
         <div style={{ textAlign: "center", marginBottom: 24 }}>
           <div style={{ fontSize: 24, marginBottom: 8 }}>🔒</div>
@@ -88,8 +89,8 @@ export default function AdminLoginPage() {
               onChange={(e) => setEmail(e.target.value)}
               required
               style={{
-                width: "100%", padding: "10px 12px", background: "#0a0d18",
-                border: "1px solid var(--line)", borderRadius: 6,
+                width: "100%", padding: "10px 12px", background: "var(--card)",
+                border: "1px solid var(--line-strong)", borderRadius: 6,
                 color: "var(--text)", fontSize: 14,
               }}
             />
@@ -105,8 +106,8 @@ export default function AdminLoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               required
               style={{
-                width: "100%", padding: "10px 12px", background: "#0a0d18",
-                border: "1px solid var(--line)", borderRadius: 6,
+                width: "100%", padding: "10px 12px", background: "var(--card)",
+                border: "1px solid var(--line-strong)", borderRadius: 6,
                 color: "var(--text)", fontSize: 14,
               }}
             />
@@ -115,7 +116,7 @@ export default function AdminLoginPage() {
           {error && (
             <div style={{
               padding: 10, marginBottom: 16, borderRadius: 6,
-              background: "#3b1c1c", color: "#fca5a5", fontSize: 13,
+              background: "#fbeae8", color: "var(--hot)", fontSize: 13,
             }}>
               {error}
             </div>
@@ -127,7 +128,7 @@ export default function AdminLoginPage() {
             style={{
               width: "100%", padding: "10px 0", borderRadius: 6,
               fontSize: 14, fontWeight: 600,
-              background: loading ? "#1e293b" : "#3b82f6",
+              background: loading ? "var(--line-strong)" : "var(--brand)",
               color: "#fff", border: "none", cursor: loading ? "default" : "pointer",
             }}
           >

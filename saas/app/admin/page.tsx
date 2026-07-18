@@ -64,7 +64,7 @@ export default function AdminDashboardPage() {
             href={card.link || "#"}
             style={{
               padding: 20,
-              background: "#11142a",
+              background: "var(--card)",
               borderRadius: 8,
               border: "1px solid var(--line)",
               textDecoration: "none",

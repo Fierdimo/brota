@@ -150,7 +150,7 @@ export default function SettingsPage() {
           value={editing?.objective || ""}
           onChange={(e) => setEditing({ ...editing, objective: e.target.value })}
           style={{
-            width: "100%", background: "#0d1020", border: "1px solid var(--line)",
+            width: "100%", background: "var(--card)", border: "1px solid var(--line-strong)",
             color: "var(--text)", borderRadius: 8, padding: "10px 12px", fontSize: 15, fontFamily: "inherit",
           }}
         >
@@ -267,7 +267,7 @@ export default function SettingsPage() {
           </div>
 
           {area.extraction_strategy && (
-            <div style={{ marginTop: 12, padding: 12, background: "#0d1020", borderRadius: 8, fontSize: 13 }}>
+            <div style={{ marginTop: 12, padding: 12, background: "var(--surface-2)", borderRadius: 8, fontSize: 13 }}>
               <span className="muted">Estrategia:</span>{" "}
               {area.extraction_strategy.reasoning}
               <br />

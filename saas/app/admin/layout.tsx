@@ -85,7 +85,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Sidebar */}
       <aside style={{
         width: 240,
-        background: "#11142a",
+        background: "var(--card)",
         borderRight: "1px solid var(--line)",
         padding: "20px 0",
         display: "flex",
@@ -114,9 +114,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   gap: 10,
                   padding: "10px 20px",
                   fontSize: 14,
-                  color: isActive ? "#fff" : "var(--muted)",
-                  background: isActive ? "#3b82f620" : "transparent",
-                  borderLeft: isActive ? "3px solid #3b82f6" : "3px solid transparent",
+                  color: isActive ? "var(--brand)" : "var(--muted)",
+                  background: isActive ? "var(--brand-tint)" : "transparent",
+                  borderLeft: isActive ? "3px solid var(--brand)" : "3px solid transparent",
                   textDecoration: "none",
                   transition: "all 0.15s",
                 }}

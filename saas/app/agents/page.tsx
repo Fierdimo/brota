@@ -146,14 +146,14 @@ export default function AgentsPage() {
       {!hasAnyActiveSub && !loading && (
         <div style={{
           padding: "12px 16px", marginBottom: 20, borderRadius: 8,
-          background: "#1e3a5f", border: "1px solid #2563eb",
+          background: "#e8f1fa", border: "1px solid #bcd9f0",
           display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
-          <div style={{ fontSize: 13, color: "#93c5fd" }}>
-            <strong style={{ color: "#60a5fa" }}>Sin suscripción activa.</strong>{" "}
+          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+            <strong style={{ color: "var(--cold)" }}>Sin suscripción activa.</strong>{" "}
             Necesitás un plan o addon para crear y activar agentes.
           </div>
-          <a href="/planes" style={{ color: "#60a5fa", textDecoration: "none", fontWeight: 600, fontSize: 13, whiteSpace: "nowrap" }}>
+          <a href="/planes" style={{ color: "var(--cold)", textDecoration: "none", fontWeight: 600, fontSize: 13, whiteSpace: "nowrap" }}>
             Ver planes →
           </a>
         </div>
@@ -265,11 +265,11 @@ export default function AgentsPage() {
                 {agent.status === "inactive" && !isSubscriptionActive(agent.type) && (
                   <div style={{
                     marginTop: 8, padding: "6px 10px", borderRadius: 6,
-                    background: "#1e3a5f", fontSize: 12, color: "#93c5fd",
+                    background: "#e8f1fa", fontSize: 12, color: "var(--text-secondary)",
                     display: "flex", justifyContent: "space-between", alignItems: "center",
                   }}>
                     <span>Sin suscripción activa</span>
-                    <a href="/planes" style={{ color: "#60a5fa", textDecoration: "none", fontWeight: 600 }}>
+                    <a href="/planes" style={{ color: "var(--cold)", textDecoration: "none", fontWeight: 600 }}>
                       Ver planes →
                     </a>
                   </div>
@@ -282,12 +282,12 @@ export default function AgentsPage() {
                       <span className="muted">Uso mensual</span>
                       <span>{agent.usage_count} / {agent.usage_limit}</span>
                     </div>
-                    <div style={{ height: 6, background: "#1f2937", borderRadius: 3 }}>
+                    <div style={{ height: 6, background: "var(--surface-3)", borderRadius: 3 }}>
                       <div
                         style={{
                           height: "100%",
                           width: `${Math.min(usagePercent, 100)}%`,
-                          background: usagePercent > 80 ? "#ef4444" : "#3b82f6",
+                          background: usagePercent > 80 ? "#ef4444" : "var(--brand)",
                           borderRadius: 3,
                         }}
                       />

@@ -81,9 +81,9 @@ export default function AdminWhatsAppPage() {
               borderRadius: 6,
               fontSize: 13,
               fontWeight: 600,
-              background: filter === s ? "#3b82f6" : "#1e293b",
+              background: filter === s ? "var(--brand)" : "var(--card)",
               color: filter === s ? "#fff" : "var(--muted)",
-              border: `1px solid ${filter === s ? "#3b82f6" : "var(--line)"}`,
+              border: `1px solid ${filter === s ? "var(--brand)" : "var(--line)"}`,
               cursor: "pointer",
             }}
           >
@@ -103,7 +103,7 @@ export default function AdminWhatsAppPage() {
               key={req.id}
               style={{
                 padding: 16,
-                background: "#11142a",
+                background: "var(--card)",
                 borderRadius: 8,
                 border: "1px solid var(--line)",
               }}
@@ -142,8 +142,8 @@ export default function AdminWhatsAppPage() {
                       value={approvePhone}
                       onChange={(e) => setApprovePhone(e.target.value)}
                       style={{
-                        width: "100%", padding: "8px 12px", background: "#0a0d18",
-                        border: "1px solid var(--line)", borderRadius: 6, fontSize: 13, color: "var(--text)",
+                        width: "100%", padding: "8px 12px", background: "var(--card)",
+                        border: "1px solid var(--line-strong)", borderRadius: 6, fontSize: 13, color: "var(--text)",
                       }}
                     />
                     <input
@@ -152,8 +152,8 @@ export default function AdminWhatsAppPage() {
                       value={approveNotes}
                       onChange={(e) => setApproveNotes(e.target.value)}
                       style={{
-                        width: "100%", padding: "8px 12px", background: "#0a0d18",
-                        border: "1px solid var(--line)", borderRadius: 6, fontSize: 13, color: "var(--text)",
+                        width: "100%", padding: "8px 12px", background: "var(--card)",
+                        border: "1px solid var(--line-strong)", borderRadius: 6, fontSize: 13, color: "var(--text)",
                       }}
                     />
                     <div style={{ display: "flex", gap: 8 }}>

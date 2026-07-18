@@ -148,13 +148,13 @@ export default function NewAgentPage() {
       {!hasAccessToType("leadgen") && (
         <div style={{
           padding: "12px 16px", marginBottom: 20, borderRadius: 8,
-          background: "#1e3a5f", border: "1px solid #2563eb",
+          background: "#e8f1fa", border: "1px solid #bcd9f0",
         }}>
-          <div style={{ fontSize: 13, color: "#93c5fd" }}>
-            <strong style={{ color: "#60a5fa" }}>Sin suscripción activa.</strong>{" "}
+          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+            <strong style={{ color: "var(--cold)" }}>Sin suscripción activa.</strong>{" "}
             Algunos tipos de agente requieren un plan o addon específico.
           </div>
-          <a href="/planes" style={{ color: "#60a5fa", textDecoration: "none", fontWeight: 600, fontSize: 13 }}>
+          <a href="/planes" style={{ color: "var(--cold)", textDecoration: "none", fontWeight: 600, fontSize: 13 }}>
             Ver planes →
           </a>
         </div>
@@ -169,7 +169,7 @@ export default function NewAgentPage() {
               flex: 1,
               height: 4,
               borderRadius: 2,
-              background: step >= s ? "#3b82f6" : "#374151",
+              background: step >= s ? "var(--brand)" : "var(--surface-3)",
             }}
           />
         ))}
@@ -194,8 +194,8 @@ export default function NewAgentPage() {
                     gap: 16,
                     alignItems: "flex-start",
                     padding: 16,
-                    background: isSelected ? "#1e3a5f" : "#11142a",
-                    border: `2px solid ${isSelected ? "#3b82f6" : hasAccess ? "transparent" : "#374151"}`,
+                    background: isSelected ? "var(--brand-tint)" : "var(--card)",
+                    border: `2px solid ${isSelected ? "var(--brand)" : "var(--line)"}`,
                     borderRadius: 8,
                     cursor: hasAccess ? "pointer" : "not-allowed",
                     textAlign: "left",
@@ -217,7 +217,7 @@ export default function NewAgentPage() {
                     {!hasAccess && (
                       <div style={{
                         marginTop: 8, padding: "4px 8px", borderRadius: 4,
-                        background: "#78350f", color: "#fbbf24", fontSize: 11,
+                        background: "#fbf0dd", color: "var(--warm)", fontSize: 11,
                         display: "inline-block",
                       }}>
                         🔒 {getMissingPlanLabel(type)}
@@ -254,8 +254,8 @@ export default function NewAgentPage() {
             style={{
               width: "100%",
               padding: "12px 16px",
-              background: "#0d1020",
-              border: "1px solid var(--line)",
+              background: "var(--card)",
+              border: "1px solid var(--line-strong)",
               borderRadius: 8,
               color: "var(--text)",
               fontSize: 16,
@@ -291,7 +291,7 @@ export default function NewAgentPage() {
           </div>
 
           {error && (
-            <div style={{ padding: 12, background: "#3b1c1c", borderRadius: 8, marginBottom: 16, fontSize: 13 }}>
+            <div style={{ padding: 12, background: "#fbeae8", borderRadius: 8, marginBottom: 16, fontSize: 13 }}>
               {error}
             </div>
           )}

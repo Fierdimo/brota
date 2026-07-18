@@ -94,7 +94,7 @@ function SignupForm() {
       <div className="card">
         {/* Resumen del plan */}
         <div style={{
-          padding: 12, background: "#11142a", borderRadius: 8, marginBottom: 16,
+          padding: 12, background: "var(--surface-2)", borderRadius: 8, marginBottom: 16,
           display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
           <div>

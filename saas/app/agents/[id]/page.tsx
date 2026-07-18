@@ -83,8 +83,8 @@ const HIDE_CONVERSATIONS: AgentType[] = ["leadgen", "research"];
 type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels" | "api" | "crm" | "calendar" | "tickets" | "content";
 
 const INPUT_STYLE: React.CSSProperties = {
-  width: "100%", padding: 10, background: "#0d1020",
-  border: "1px solid var(--line)", borderRadius: 6,
+  width: "100%", padding: 10, background: "var(--card)",
+  border: "1px solid var(--line-strong)", borderRadius: 6,
   color: "var(--text)", fontFamily: "inherit",
 };
 
@@ -267,7 +267,7 @@ function InvoiceConfig({ config, onChange }: { config: Record<string, unknown>; 
 
 function LeadGenConfig() {
   return (
-    <div style={{ padding: 16, background: "#11142a", borderRadius: 8, fontSize: 13 }}>
+    <div style={{ padding: 16, background: "var(--surface-2)", borderRadius: 8, fontSize: 13 }}>
       <p>El agente LeadGen se configura desde <a href="/settings" style={{ color: "var(--brand)" }}>Área de negocio</a>.</p>
       <p className="muted" style={{ marginTop: 8 }}>
         Define tu giro, ciudad, objetivos y umbrales de fit score para que el agente capture los mejores leads.
@@ -409,7 +409,7 @@ function PromptTab({ agentId, agentType, config, onConfigChange }: {
           Instrucciones principales que definen el comportamiento del agente. No se pueden modificar.
         </p>
         <div style={{
-          width: "100%", padding: 10, background: "#0a0e1a", border: "1px solid var(--line)",
+          width: "100%", padding: 10, background: "var(--surface-2)", border: "1px solid var(--line)",
           borderRadius: 6, color: "var(--muted)", fontFamily: "monospace", fontSize: 12,
           maxHeight: 200, overflow: "auto", lineHeight: 1.5, whiteSpace: "pre-wrap",
         }}>
@@ -452,7 +452,7 @@ function PromptTab({ agentId, agentType, config, onConfigChange }: {
       )}
 
       {message && (
-        <div style={{ marginTop: 12, padding: 10, background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c", borderRadius: 6, fontSize: 13 }}>
+        <div style={{ marginTop: 12, padding: 10, background: message.includes("Error") ? "#fbeae8" : "var(--brand-tint)", borderRadius: 6, fontSize: 13 }}>
           {message}
         </div>
       )}
@@ -621,7 +621,7 @@ function DocumentsTab({ agentId }: { agentId: string }) {
       </p>
 
       {/* Upload */}
-      <div style={{ marginBottom: 20, padding: 14, background: "#0d1020", borderRadius: 8, border: "1px solid var(--line)" }}>
+      <div style={{ marginBottom: 20, padding: 14, background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line)" }}>
         <label style={{ fontSize: 13, fontWeight: 600 }}>Subir documento</label>
         <p className="muted" style={{ fontSize: 12, margin: "2px 0 8px" }}>
           PDF, PNG, JPG, TIFF — máx 50 MB
@@ -632,7 +632,7 @@ function DocumentsTab({ agentId }: { agentId: string }) {
           accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp"
           onChange={handleUpload}
           style={{
-            background: "#11142a", border: "1px solid var(--line)",
+            background: "var(--surface-2)", border: "1px solid var(--line)",
             color: "var(--text)", borderRadius: 6, padding: "6px 10px",
             fontSize: 13, fontFamily: "inherit", width: "100%",
           }}
@@ -649,7 +649,7 @@ function DocumentsTab({ agentId }: { agentId: string }) {
         ) : (
           <div style={{ display: "grid", gap: 6 }}>
             {agentDocs.map((doc) => (
-              <div key={doc.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, background: "#11142a", borderRadius: 6 }}>
+              <div key={doc.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, background: "var(--surface-2)", borderRadius: 6 }}>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{doc.filename}</div>
                   <div style={{ fontSize: 11, color: "var(--muted)" }}>
@@ -658,12 +658,12 @@ function DocumentsTab({ agentId }: { agentId: string }) {
                 </div>
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   {doc.ocr_status === "processing" || doc.ocr_status === "pending" ? (
-                    <span style={{ fontSize: 11, color: "#60a5fa" }}>⏳ Procesando...</span>
+                    <span style={{ fontSize: 11, color: "var(--cold)" }}>⏳ Procesando...</span>
                   ) : (
                     <span style={{
                       fontSize: 11, padding: "2px 8px", borderRadius: 4,
-                      background: doc.ocr_status === "done" ? "#1c3b1c" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "#3b1c1c" : "#1e3a5f",
-                      color: doc.ocr_status === "done" ? "#22c55e" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "#ef4444" : "#60a5fa",
+                      background: doc.ocr_status === "done" ? "var(--brand-tint)" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "#fbeae8" : "#e8f1fa",
+                      color: doc.ocr_status === "done" ? "#22c55e" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "#ef4444" : "var(--cold)",
                     }}>
                       {doc.ocr_status === "done" ? "✅ OCR listo" : doc.ocr_status === "error" || doc.ocr_status === "failed" ? "❌ Error OCR" : doc.ocr_status}
                     </span>
@@ -673,7 +673,7 @@ function DocumentsTab({ agentId }: { agentId: string }) {
                       className="btn btn-ghost"
                       onClick={() => handleRetryOcr(doc.id)}
                       disabled={retrying === doc.id}
-                      style={{ padding: "4px 8px", fontSize: 11, color: "#60a5fa" }}
+                      style={{ padding: "4px 8px", fontSize: 11, color: "var(--cold)" }}
                     >
                       {retrying === doc.id ? "..." : "Reintentar"}
                     </button>
@@ -706,7 +706,7 @@ function DocumentsTab({ agentId }: { agentId: string }) {
           <h3 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Documentos disponibles ({sharedDocs.length})</h3>
           <div style={{ display: "grid", gap: 6 }}>
             {sharedDocs.map((doc) => (
-              <div key={doc.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, background: "#0d1020", borderRadius: 6, border: "1px solid var(--line)" }}>
+              <div key={doc.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: 10, background: "var(--surface-2)", borderRadius: 6, border: "1px solid var(--line)" }}>
                 <div>
                   <div style={{ fontSize: 13 }}>{doc.filename}</div>
                   <div style={{ fontSize: 11, color: "var(--muted)" }}>
@@ -847,7 +847,7 @@ function TicketsTab({ agentId }: { agentId: string }) {
         <div style={{ display: "grid", gap: 8 }}>
           {tickets.map((ticket) => (
             <div key={ticket.id} style={{
-              padding: 12, background: "#0d1020", borderRadius: 8,
+              padding: 12, background: "var(--surface-2)", borderRadius: 8,
               border: `1px solid ${STATUS_CONFIG[ticket.status].color}30`,
             }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
@@ -863,8 +863,8 @@ function TicketsTab({ agentId }: { agentId: string }) {
                   {ticket.is_test && (
                     <span style={{
                       fontSize: 11, padding: "2px 8px", borderRadius: 4,
-                      background: "#94a3b820", color: "#94a3b8",
-                      border: "1px dashed #94a3b8",
+                      background: "var(--surface-3)", color: "var(--muted)",
+                      border: "1px dashed var(--line-strong)",
                     }}>
                       Prueba
                     </span>
@@ -904,7 +904,7 @@ function TicketsTab({ agentId }: { agentId: string }) {
                   <button
                     onClick={() => setExpandedTicket(expandedTicket === ticket.id ? null : ticket.id)}
                     style={{
-                      fontSize: 12, color: "#3b82f6", background: "none",
+                      fontSize: 12, color: "var(--brand)", background: "none",
                       border: "none", cursor: "pointer", padding: 0,
                     }}
                   >
@@ -912,15 +912,15 @@ function TicketsTab({ agentId }: { agentId: string }) {
                   </button>
                   {expandedTicket === ticket.id && (
                     <div style={{
-                      marginTop: 8, padding: 10, background: "#0a0d18",
+                      marginTop: 8, padding: 10, background: "var(--surface-3)",
                       borderRadius: 6, fontSize: 12, maxHeight: 300, overflow: "auto",
                     }}>
                       {ticket.conversation_history.map((msg, i) => (
                         <div key={i} style={{
                           marginBottom: 6, paddingBottom: 6,
-                          borderBottom: i < (ticket.conversation_history?.length ?? 0) - 1 ? "1px solid #1a1d2e" : "none",
+                          borderBottom: i < (ticket.conversation_history?.length ?? 0) - 1 ? "1px solid var(--line)" : "none",
                         }}>
-                          <span style={{ fontWeight: 600, color: msg.role === "user" ? "#60a5fa" : "#a78bfa" }}>
+                          <span style={{ fontWeight: 600, color: msg.role === "user" ? "var(--cold)" : "#a78bfa" }}>
                             {msg.role === "user" ? "Cliente" : "Agente"}:
                           </span>
                           <span style={{ marginLeft: 6 }}>{msg.content}</span>
@@ -1032,7 +1032,7 @@ function OutputCard({ output, onUpdate, onDelete }: {
   const [editBody, setEditBody] = useState(output.body);
 
   return (
-    <div style={{ padding: 12, background: "#0a0d18", borderRadius: 8, border: "1px solid var(--line)" }}>
+    <div style={{ padding: 12, background: "var(--surface-3)", borderRadius: 8, border: "1px solid var(--line)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
         <div style={{ fontSize: 13, fontWeight: 600 }}>
           {CONTENT_PLATFORM_LABEL[output.platform]} · {CONTENT_FORMAT_LABEL[output.format]}
@@ -1087,7 +1087,7 @@ function OutputCard({ output, onUpdate, onDelete }: {
         <div style={{ fontSize: 12, marginBottom: 8 }}>
           <div style={{ fontWeight: 600, marginBottom: 4 }}>Hook: {output.script_scenes.hook}</div>
           {output.script_scenes.scenes.map((scene) => (
-            <div key={scene.number} style={{ padding: "6px 0", borderTop: "1px solid #1a1d2e" }}>
+            <div key={scene.number} style={{ padding: "6px 0", borderTop: "1px solid var(--line)" }}>
               <div style={{ color: "var(--muted)" }}>Escena {scene.number}</div>
               <div>Se ve: {scene.visual}</div>
               <div>Se dice: {scene.dialogue}</div>
@@ -1095,7 +1095,7 @@ function OutputCard({ output, onUpdate, onDelete }: {
             </div>
           ))}
           {output.caption && (
-            <div style={{ marginTop: 6, padding: 8, background: "#0d1020", borderRadius: 6 }}>
+            <div style={{ marginTop: 6, padding: 8, background: "var(--surface-2)", borderRadius: 6 }}>
               <div style={{ color: "var(--muted)", fontSize: 11 }}>Caption</div>
               {output.caption}
             </div>
@@ -1303,7 +1303,7 @@ function ContentWizard({ agentId, platforms, initialDraft, initialStep, onClose,
   }
 
   return (
-    <div style={{ padding: 16, background: "#0d1020", borderRadius: 8, border: "1px solid var(--line)", marginBottom: 20 }}>
+    <div style={{ padding: 16, background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line)", marginBottom: 20 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
         <div style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>
           {step === "objective" && "Paso 1 de 4 · Objetivo"}
@@ -1425,7 +1425,7 @@ function ContentWizard({ agentId, platforms, initialDraft, initialStep, onClose,
               {selections.length > 0 && (
                 <div style={{ display: "grid", gap: 6 }}>
                   {selections.map((sel, i) => (
-                    <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: "#0a0d18", borderRadius: 6, fontSize: 12 }}>
+                    <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: "var(--surface-3)", borderRadius: 6, fontSize: 12 }}>
                       <span>{CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}</span>
                       <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                         {(sel.format === "avatar_video" || sel.format === "generative_clip") && (
@@ -1453,7 +1453,7 @@ function ContentWizard({ agentId, platforms, initialDraft, initialStep, onClose,
           {selections.map((sel, i) => {
             const result = outputResults[i];
             return (
-              <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", background: "#0a0d18", borderRadius: 6, fontSize: 12 }}>
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", background: "var(--surface-3)", borderRadius: 6, fontSize: 12 }}>
                 <span>{CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}</span>
                 <span style={{ color: result?.status === "done" ? "#22c55e" : result?.status === "error" ? "#ef4444" : "#f59e0b" }}>
                   {result?.status === "done" ? "Generado ✓" : result?.status === "error" ? (result.message || "Error") : "Generando..."}
@@ -1579,7 +1579,7 @@ function ContentPiecesTab({ agentId, platforms }: { agentId: string; platforms: 
             const outputs = outputsByDraft[draft.id] || [];
             const isExpanded = expanded[draft.id] || false;
             return (
-              <div key={draft.id} style={{ padding: 12, background: "#0d1020", borderRadius: 8, border: "1px solid var(--line)" }}>
+              <div key={draft.id} style={{ padding: 12, background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600 }}>{draft.key_message || draft.objective}</div>
@@ -1632,7 +1632,7 @@ function ContentPiecesTab({ agentId, platforms }: { agentId: string; platforms: 
                 </div>
 
                 {isExpanded && (
-                  <div style={{ display: "grid", gap: 8, marginTop: 8, paddingLeft: 12, borderLeft: "2px solid #1a1d2e" }}>
+                  <div style={{ display: "grid", gap: 8, marginTop: 8, paddingLeft: 12, borderLeft: "2px solid var(--line)" }}>
                     {outputs.length === 0 ? (
                       <p className="muted" style={{ fontSize: 12 }}>Todavía no se generó ninguna salida para este libreto.</p>
                     ) : (
@@ -1696,7 +1696,7 @@ function ConversationsTab({ agentId }: { agentId: string }) {
             <div key={conv.id} className="card" style={{ padding: 16 }}>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <span style={{ fontSize: 12, padding: "2px 8px", background: "#1e3a5f", borderRadius: 4, color: "#60a5fa" }}>
+                  <span style={{ fontSize: 12, padding: "2px 8px", background: "#e8f1fa", borderRadius: 4, color: "var(--cold)" }}>
                     {conv.channel}
                   </span>
                   <span style={{ fontSize: 12, color: "var(--muted)" }}>{conv.channel_id}</span>
@@ -1858,7 +1858,7 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
       {/* Chat area */}
       <div style={{
         height: 400, overflowY: "auto", padding: 16,
-        background: "#0a0e1a", border: "1px solid var(--line)", borderRadius: 8,
+        background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 8,
         marginBottom: 12, display: "flex", flexDirection: "column", gap: 12,
       }}>
         {messages.length === 0 && (
@@ -1873,7 +1873,7 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
           }}>
             <div style={{
               padding: "8px 12px", borderRadius: 8, fontSize: 13, lineHeight: 1.5,
-              background: m.role === "user" ? "var(--brand)" : "#11142a",
+              background: m.role === "user" ? "var(--brand)" : "var(--surface-2)",
               color: m.role === "user" ? "#fff" : "var(--text)",
               whiteSpace: "pre-wrap",
             }}>
@@ -1882,7 +1882,7 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
             {m.ticketCreated && (
               <div style={{
                 fontSize: 11, padding: "4px 8px", borderRadius: 4,
-                background: "#1c3b1c", color: "#22c55e",
+                background: "var(--brand-tint)", color: "var(--success)",
                 marginTop: 4, display: "inline-block",
               }}>
                 ✓ Ticket #{m.ticketRef} creado ({TICKET_TYPE_LABELS[m.ticketType ?? "other"] ?? "solicitud"})
@@ -1891,7 +1891,7 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
             {m.eventCreated && (
               <div style={{
                 fontSize: 11, padding: "4px 8px", borderRadius: 4,
-                background: "#1c2b3b", color: "#60a5fa",
+                background: "#e8f1fa", color: "var(--cold)",
                 marginTop: 4, display: "inline-block",
               }}>
                 ✓ Evento agendado (simulado en modo prueba)
@@ -1905,7 +1905,7 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
           </div>
         ))}
         {sending && (
-          <div style={{ alignSelf: "flex-start", padding: "8px 12px", background: "#11142a", borderRadius: 8, fontSize: 13, color: "var(--muted)" }}>
+          <div style={{ alignSelf: "flex-start", padding: "8px 12px", background: "var(--surface-2)", borderRadius: 8, fontSize: 13, color: "var(--muted)" }}>
             Pensando...
           </div>
         )}
@@ -1929,7 +1929,7 @@ function TestTab({ agentId, agentName }: { agentId: string; agentName: string })
       </div>
 
       {error && (
-        <div style={{ marginTop: 8, padding: 8, background: "#3b1c1c", borderRadius: 6, fontSize: 12, color: "#ef4444" }}>
+        <div style={{ marginTop: 8, padding: 8, background: "#fbeae8", borderRadius: 6, fontSize: 12, color: "#ef4444" }}>
           {error}
         </div>
       )}
@@ -2008,15 +2008,15 @@ function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType 
   if (newKey && newSecret) {
     return (
       <div>
-        <div style={{ padding: 16, background: "#1c3b1c", borderRadius: 8, marginBottom: 20 }}>
-          <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 8, color: "#4ade80" }}>
+        <div style={{ padding: 16, background: "var(--brand-tint)", borderRadius: 8, marginBottom: 20 }}>
+          <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 8, color: "var(--success)" }}>
             Clave creada — guárdala ahora, solo se muestra una vez
           </h3>
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div>
               <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>API Key</div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <code style={{ flex: 1, padding: "8px 12px", background: "#000", borderRadius: 6, fontSize: 13, wordBreak: "break-all" }}>
+                <code style={{ flex: 1, padding: "8px 12px", background: "var(--surface-2)", borderRadius: 6, fontSize: 13, wordBreak: "break-all", color: "var(--text)" }}>
                   {newKey}
                 </code>
                 <button className="btn btn-ghost" style={{ fontSize: 12, padding: "6px 12px" }} onClick={() => copyToClipboard(newKey, "key")}>
@@ -2027,7 +2027,7 @@ function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType 
             <div>
               <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>API Secret</div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <code style={{ flex: 1, padding: "8px 12px", background: "#000", borderRadius: 6, fontSize: 13, wordBreak: "break-all" }}>
+                <code style={{ flex: 1, padding: "8px 12px", background: "var(--surface-2)", borderRadius: 6, fontSize: 13, wordBreak: "break-all", color: "var(--text)" }}>
                   {newSecret}
                 </code>
                 <button className="btn btn-ghost" style={{ fontSize: 12, padding: "6px 12px" }} onClick={() => copyToClipboard(newSecret, "secret")}>
@@ -2054,7 +2054,7 @@ function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType 
           placeholder="Nombre (ej:Producción, Staging)"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          style={{ width: "100%", padding: "8px 12px", background: "#111", border: "1px solid #333", borderRadius: 6, color: "var(--text)", fontSize: 13, marginBottom: 12 }}
+          style={{ width: "100%", padding: "8px 12px", background: "var(--surface-2)", border: "1px solid var(--line-strong)", borderRadius: 6, color: "var(--text)", fontSize: 13, marginBottom: 12 }}
         />
         <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>Permisos</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
@@ -2073,7 +2073,7 @@ function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType 
             </button>
           ))}
         </div>
-        {error && <div style={{ padding: 8, background: "#3b1c1c", borderRadius: 6, fontSize: 12, marginBottom: 12 }}>{error}</div>}
+        {error && <div style={{ padding: 8, background: "#fbeae8", borderRadius: 6, fontSize: 12, marginBottom: 12 }}>{error}</div>}
         <button className="btn" onClick={handleCreate} disabled={creating || !name.trim()}>
           {creating ? "Creando..." : "Crear clave"}
         </button>
@@ -2088,7 +2088,7 @@ function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType 
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {keys.map((k) => (
-            <div key={k.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: "#111", borderRadius: 8, border: "1px solid #222" }}>
+            <div key={k.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line-strong)" }}>
               <div>
                 <div style={{ fontWeight: 600, fontSize: 13 }}>{k.name}</div>
                 <div className="muted" style={{ fontSize: 11 }}>
@@ -2097,7 +2097,7 @@ function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType 
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <code style={{ fontSize: 11, color: "var(--muted)", background: "#000", padding: "4px 8px", borderRadius: 4 }}>
+                <code style={{ fontSize: 11, color: "var(--muted)", background: "var(--surface-3)", padding: "4px 8px", borderRadius: 4 }}>
                   {k.api_key.slice(0, 12)}...{k.api_key.slice(-4)}
                 </code>
                 <button
@@ -2114,7 +2114,7 @@ function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType 
       )}
 
       {/* Usage example */}
-      <div style={{ marginTop: 24, padding: 16, background: "#111", borderRadius: 8, border: "1px solid #222" }}>
+      <div style={{ marginTop: 24, padding: 16, background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line-strong)" }}>
         <h4 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Ejemplo de uso</h4>
         <pre style={{ fontSize: 12, color: "var(--muted)", overflowX: "auto", whiteSpace: "pre-wrap" }}>
 {`curl -X POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/agent \\
@@ -2201,7 +2201,7 @@ function CrmTab({ agentId, agentType }: { agentId: string; agentType: AgentType 
               onClick={() => setConfig({ ...config, provider: p })}
               style={{
                 fontSize: 13, padding: "8px 16px", borderRadius: 8,
-                background: config.provider === p ? "var(--brand)" : "#111",
+                background: config.provider === p ? "var(--brand)" : "var(--surface-3)",
                 color: config.provider === p ? "#fff" : "var(--muted)",
                 textTransform: "capitalize",
               }}
@@ -2212,12 +2212,12 @@ function CrmTab({ agentId, agentType }: { agentId: string; agentType: AgentType 
         </div>
 
         {connected ? (
-          <div style={{ padding: "10px 14px", background: "#1c3b1c", borderRadius: 8, fontSize: 13, color: "#4ade80" }}>
+          <div style={{ padding: "10px 14px", background: "var(--brand-tint)", borderRadius: 8, fontSize: 13, color: "var(--success)" }}>
             ✓ Conectado a {config.provider}
           </div>
         ) : (
           <div style={{ padding: "10px 14px", background: "#3b2c1c", borderRadius: 8, fontSize: 13 }}>
-            <span style={{ color: "#fbbf24" }}>⚠ No conectado</span>
+            <span style={{ color: "var(--warm)" }}>⚠ No conectado</span>
             <span className="muted" style={{ marginLeft: 8 }}>Conectá tu CRM desde el dashboard</span>
           </div>
         )}
@@ -2275,7 +2275,7 @@ function CrmTab({ agentId, agentType }: { agentId: string; agentType: AgentType 
       </div>
 
       {message && (
-        <div style={{ padding: 10, background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c", borderRadius: 6, fontSize: 13, marginBottom: 12 }}>
+        <div style={{ padding: 10, background: message.includes("Error") ? "#fbeae8" : "var(--brand-tint)", borderRadius: 6, fontSize: 13, marginBottom: 12 }}>
           {message}
         </div>
       )}
@@ -2372,10 +2372,10 @@ function CalendarTab({ agentId, agentType }: { agentId: string; agentType: Agent
         <h3 style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Conexión Google Calendar</h3>
 
         {connected ? (
-          <div style={{ padding: "12px 16px", background: "#1c3b1c", borderRadius: 8, marginBottom: 12 }}>
+          <div style={{ padding: "12px 16px", background: "var(--brand-tint)", borderRadius: 8, marginBottom: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
-                <div style={{ fontSize: 13, color: "#4ade80", fontWeight: 500 }}>✓ Conectado</div>
+                <div style={{ fontSize: 13, color: "var(--success)", fontWeight: 500 }}>✓ Conectado</div>
                 <div className="muted" style={{ fontSize: 12 }}>{googleEmail}</div>
               </div>
               <button className="btn btn-ghost" style={{ fontSize: 12, color: "#ef4444" }} onClick={handleDisconnect}>
@@ -2384,7 +2384,7 @@ function CalendarTab({ agentId, agentType }: { agentId: string; agentType: Agent
             </div>
           </div>
         ) : (
-          <div style={{ padding: "12px 16px", background: "#111", borderRadius: 8, border: "1px solid #333", marginBottom: 12 }}>
+          <div style={{ padding: "12px 16px", background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line-strong)", marginBottom: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <div style={{ fontSize: 13 }}>No conectado</div>
@@ -2435,7 +2435,7 @@ function CalendarTab({ agentId, agentType }: { agentId: string; agentType: Agent
               <select
                 value={config.defaultDuration}
                 onChange={(e) => setConfig({ ...config, defaultDuration: parseInt(e.target.value) })}
-                style={{ padding: "6px 10px", background: "#111", border: "1px solid #333", borderRadius: 6, color: "var(--text)", fontSize: 13 }}
+                style={{ padding: "6px 10px", background: "var(--surface-2)", border: "1px solid var(--line-strong)", borderRadius: 6, color: "var(--text)", fontSize: 13 }}
               >
                 <option value={15}>15 min</option>
                 <option value={30}>30 min</option>
@@ -2450,7 +2450,7 @@ function CalendarTab({ agentId, agentType }: { agentId: string; agentType: Agent
       </div>
 
       {message && (
-        <div style={{ padding: 10, background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c", borderRadius: 6, fontSize: 13, marginBottom: 12 }}>
+        <div style={{ padding: 10, background: message.includes("Error") ? "#fbeae8" : "var(--brand-tint)", borderRadius: 6, fontSize: 13, marginBottom: 12 }}>
           {message}
         </div>
       )}
@@ -2649,7 +2649,7 @@ function ChannelsTab({ agentId }: { agentId: string }) {
   }
 
   const INPUT_STYLE = {
-    width: "100%", padding: "8px 12px", background: "#0a0d18", border: "1px solid var(--line)",
+    width: "100%", padding: "8px 12px", background: "var(--surface-3)", border: "1px solid var(--line)",
     borderRadius: 6, color: "var(--text)", fontSize: 13,
   };
 
@@ -2672,8 +2672,8 @@ function ChannelsTab({ agentId }: { agentId: string }) {
 
       {message && (
         <div style={{ marginBottom: 12, padding: 10, borderRadius: 6, fontSize: 13,
-          background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c",
-          color: message.includes("Error") ? "#fca5a5" : "#86efac",
+          background: message.includes("Error") ? "#fbeae8" : "var(--brand-tint)",
+          color: message.includes("Error") ? "var(--hot)" : "var(--success)",
         }}>
           {message}
         </div>
@@ -2687,7 +2687,7 @@ function ChannelsTab({ agentId }: { agentId: string }) {
 
           return (
             <div key={ch.key} style={{
-              padding: 16, background: "#11142a", borderRadius: 8,
+              padding: 16, background: "var(--surface-2)", borderRadius: 8,
               border: `1px solid ${isActive ? "#22c55e40" : "var(--line)"}`,
             }}>
               {/* Header */}
@@ -2714,7 +2714,7 @@ function ChannelsTab({ agentId }: { agentId: string }) {
                     {saving === ch.key ? "..." : isActive ? "Activo" : "Inactivo"}
                   </button>
                 ) : (
-                  <span style={{ fontSize: 11, padding: "2px 8px", background: "#1e3a5f", borderRadius: 4, color: "#60a5fa" }}>
+                  <span style={{ fontSize: 11, padding: "2px 8px", background: "#e8f1fa", borderRadius: 4, color: "var(--cold)" }}>
                     Próximamente
                   </span>
                 )}
@@ -2754,7 +2754,7 @@ function ChannelsTab({ agentId }: { agentId: string }) {
                 <div style={{ display: "grid", gap: 8, marginTop: 8 }}>
                   {/* Check if user has platform-provided WhatsApp */}
                   {integration?.platform_provided ? (
-                    <div style={{ padding: 10, background: "#1c3b1c", borderRadius: 6, fontSize: 12 }}>
+                    <div style={{ padding: 10, background: "var(--brand-tint)", borderRadius: 6, fontSize: 12 }}>
                       <div style={{ color: "#22c55e", fontWeight: 600, marginBottom: 4 }}>
                         ✓ Línea de WhatsApp activa
                       </div>
@@ -2763,19 +2763,19 @@ function ChannelsTab({ agentId }: { agentId: string }) {
                       </div>
                     </div>
                   ) : waRequestStatus === "pending" ? (
-                    <div style={{ padding: 10, background: "#78350f", borderRadius: 6, fontSize: 12 }}>
-                      <div style={{ color: "#fbbf24", fontWeight: 600, marginBottom: 4 }}>
+                    <div style={{ padding: 10, background: "#fbf0dd", borderRadius: 6, fontSize: 12 }}>
+                      <div style={{ color: "var(--warm)", fontWeight: 600, marginBottom: 4 }}>
                         ⏳ Solicitud pendiente
                       </div>
-                      <div style={{ color: "#fde68a", fontSize: 11 }}>
+                      <div style={{ color: "var(--warm)", fontSize: 11 }}>
                         Tu solicitud de línea está siendo procesada por el administrador.
                       </div>
                     </div>
                   ) : (
                     <>
                       {/* Option 1: Request platform line */}
-                      <div style={{ padding: 10, background: "#1e3a5f", borderRadius: 6, fontSize: 12 }}>
-                        <div style={{ color: "#60a5fa", fontWeight: 600, marginBottom: 4 }}>
+                      <div style={{ padding: 10, background: "#e8f1fa", borderRadius: 6, fontSize: 12 }}>
+                        <div style={{ color: "var(--cold)", fontWeight: 600, marginBottom: 4 }}>
                           ¿No tenés credenciales de WhatsApp?
                         </div>
                         <div style={{ color: "var(--muted)", fontSize: 11, marginBottom: 8 }}>
@@ -2785,7 +2785,7 @@ function ChannelsTab({ agentId }: { agentId: string }) {
                           className="btn"
                           onClick={requestWhatsAppLine}
                           disabled={waRequestLoading}
-                          style={{ fontSize: 11, padding: "6px 12px", background: "#3b82f6" }}
+                          style={{ fontSize: 11, padding: "6px 12px" }}
                         >
                           {waRequestLoading ? "Enviando..." : "Solicitar línea de WhatsApp"}
                         </button>
@@ -2826,11 +2826,11 @@ function ChannelsTab({ agentId }: { agentId: string }) {
 
               {/* Webhook info */}
               {isActive && isAvailable && (
-                <div style={{ marginTop: 8, padding: 10, background: "#0a0d18", borderRadius: 6, fontSize: 12 }}>
+                <div style={{ marginTop: 8, padding: 10, background: "var(--surface-3)", borderRadius: 6, fontSize: 12 }}>
                   <div style={{ color: "var(--muted)", marginBottom: 6 }}>
                     <strong>Webhook URL:</strong> Configurá esta URL en {ch.key === "whatsapp" ? "Meta Business" : "@BotFather"}:
                   </div>
-                  <code style={{ display: "block", padding: 8, background: "#11142a", borderRadius: 4, fontSize: 11, color: "#60a5fa", wordBreak: "break-all" }}>
+                  <code style={{ display: "block", padding: 8, background: "var(--surface-2)", borderRadius: 4, fontSize: 11, color: "var(--cold)", wordBreak: "break-all" }}>
                     {ch.key === "whatsapp"
                       ? `${webhookBase}/api/webhooks/whatsapp?agent_id=${agentId}`
                       : `${webhookBase}/api/webhooks/telegram?agent_id=${agentId}`}
@@ -3011,11 +3011,11 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                   {creditBalance.used.toLocaleString()} / {creditBalance.limit.toLocaleString()}
                 </span>
               </div>
-              <div style={{ height: 6, background: "#1f2937", borderRadius: 3 }}>
+              <div style={{ height: 6, background: "var(--surface-3)", borderRadius: 3 }}>
                 <div style={{
                   height: "100%",
                   width: `${Math.min(creditBalance.percentage, 100)}%`,
-                  background: creditBalance.percentage > 80 ? "#ef4444" : "#3b82f6",
+                  background: creditBalance.percentage > 80 ? "#ef4444" : "var(--brand)",
                   borderRadius: 3,
                   transition: "width 0.3s",
                 }} />
@@ -3060,7 +3060,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
           {agent.type === "research" && <ResearchConfig config={config} onChange={setConfig} />}
           {agent.type === "invoice" && <InvoiceConfig config={config} onChange={setConfig} />}
           {message && (
-            <div style={{ marginTop: 16, padding: 10, background: message.includes("Error") ? "#3b1c1c" : "#1c3b1c", borderRadius: 6, fontSize: 13 }}>
+            <div style={{ marginTop: 16, padding: 10, background: message.includes("Error") ? "#fbeae8" : "var(--brand-tint)", borderRadius: 6, fontSize: 13 }}>
               {message}
             </div>
           )}

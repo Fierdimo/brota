@@ -150,7 +150,7 @@ export default function LeadsPage() {
               {/* Oportunidad */}
               {(lead.opportunity_type || lead.estimated_value) && (
                 <div style={{
-                  marginTop: 8, padding: "6px 10px", background: "#11142a",
+                  marginTop: 8, padding: "6px 10px", background: "var(--brand-tint)",
                   borderRadius: 6, fontSize: 12, borderLeft: "3px solid var(--brand)",
                 }}>
                   {lead.opportunity_detail && <div>{lead.opportunity_detail}</div>}
@@ -174,7 +174,7 @@ export default function LeadsPage() {
                   value={lead.pipeline_state}
                   onChange={(e) => changeState(lead.id, e.target.value)}
                   style={{
-                    width: "100%", background: "#0d1020", border: "1px solid var(--line)",
+                    width: "100%", background: "var(--card)", border: "1px solid var(--line-strong)",
                     color: "var(--text)", borderRadius: 6, padding: "6px 8px", fontSize: 12, fontFamily: "inherit",
                   }}
                 >

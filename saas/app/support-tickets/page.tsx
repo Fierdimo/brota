@@ -26,7 +26,7 @@ const TYPE_CONFIG: Record<string, { label: string; color: string; bg: string }> 
   special_request: { label: "Solicitud especial", color: "#06b6d4", bg: "#06b6d420" },
   urgency: { label: "Urgente", color: "#f97316", bg: "#f9731620" },
   feedback: { label: "Feedback", color: "#22c55e", bg: "#22c55e20" },
-  other: { label: "Otro", color: "#94a3b8", bg: "#94a3b820" },
+  other: { label: "Otro", color: "var(--muted)", bg: "var(--surface-3)" },
 };
 
 type Agent = {
@@ -155,7 +155,7 @@ export default function SupportTicketsPage() {
                     {ticket.is_test && (
                       <span style={{
                         padding: "2px 8px", borderRadius: 4, fontSize: 11, fontWeight: 600,
-                        background: "#94a3b820", color: "#94a3b8", border: "1px dashed #94a3b8",
+                        background: "var(--surface-3)", color: "var(--muted)", border: "1px dashed var(--line-strong)",
                       }}>
                         Prueba
                       </span>
@@ -186,7 +186,7 @@ export default function SupportTicketsPage() {
                 {/* En sus propias palabras */}
                 {ticket.customer_message && (
                   <div style={{
-                    padding: 10, background: "#0a0e1a", borderRadius: 6,
+                    padding: 10, background: "var(--surface-2)", borderRadius: 6,
                     fontSize: 13, lineHeight: 1.5, marginBottom: 8,
                     borderLeft: "3px solid var(--line)",
                   }}>
@@ -211,7 +211,7 @@ export default function SupportTicketsPage() {
 
                     {isOpen && (
                       <div style={{
-                        marginTop: 8, padding: 10, background: "#0a0e1a", borderRadius: 6,
+                        marginTop: 8, padding: 10, background: "var(--surface-2)", borderRadius: 6,
                         display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto",
                       }}>
                         {history.map((m, i) => (
@@ -221,7 +221,8 @@ export default function SupportTicketsPage() {
                             </div>
                             <div style={{
                               padding: "6px 10px", borderRadius: 6, fontSize: 12, lineHeight: 1.45,
-                              background: m.role === "user" ? "#11142a" : "#1a1f36",
+                              background: m.role === "user" ? "var(--surface-3)" : "var(--card)",
+                              border: m.role === "user" ? "none" : "1px solid var(--line)",
                               whiteSpace: "pre-wrap",
                             }}>
                               {m.content}

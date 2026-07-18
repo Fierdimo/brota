@@ -122,12 +122,13 @@ export default function PlanesPage() {
   const addonKeys: AddonKey[] = ["support", "content", "research", "invoice"];
 
   return (
-    <div className="wrap">
-      <h1 style={{ marginBottom: 6 }}>Elige tu plan</h1>
-      <p className="muted" style={{ marginBottom: 20 }}>
-        Automatiza tu negocio con agentes IA especializados.
-        Precios en USD. Cancela cuando quieras.
-      </p>
+    <div className="wrap" style={{ maxWidth: 1120 }}>
+      <div style={{ textAlign: "center", maxWidth: 620, margin: "16px auto 48px" }}>
+        <h1 style={{ marginBottom: 12 }}>Elegí tu plan</h1>
+        <p className="muted" style={{ fontSize: 16 }}>
+          Automatizá tu negocio con agentes IA especializados. Precios en USD, cancelás cuando quieras.
+        </p>
+      </div>
 
       {/* Plan actual del usuario */}
       {user && !loading && (activeBase || activeAddons.length > 0) && (
@@ -139,9 +140,9 @@ export default function PlanesPage() {
                 className="badge"
                 style={{
                   background:
-                    activeBase.status === "past_due" ? "#78350f" : "#22c55e20",
+                    activeBase.status === "past_due" ? "#fbf0dd" : "#22c55e20",
                   color:
-                    activeBase.status === "past_due" ? "#fbbf24" : "#22c55e",
+                    activeBase.status === "past_due" ? "var(--warm)" : "#22c55e",
                 }}
               >
                 {activeBase.status === "past_due" ? "⚠️ Pago pendiente" : "✓ Activo"}
@@ -156,7 +157,7 @@ export default function PlanesPage() {
                 </span>
               )}
               {activeBase.status === "past_due" && activeBase.current_period_end && (
-                <span className="badge" style={{ background: "#78350f", color: "#fbbf24" }}>
+                <span className="badge" style={{ background: "#fbf0dd", color: "var(--warm)" }}>
                   Acceso hasta{" "}
                   {new Date(activeBase.current_period_end).toLocaleDateString("es", {
                     day: "numeric",
@@ -181,7 +182,7 @@ export default function PlanesPage() {
                 {activeAddons.map((a) => (
                   <div key={a.id} style={{
                     display: "flex", alignItems: "center", gap: 6,
-                    padding: "4px 10px", background: "#1f2937", borderRadius: 6, fontSize: 13,
+                    padding: "4px 10px", background: "var(--surface-3)", borderRadius: 6, fontSize: 13,
                   }}>
                     <span>{ADDON_INFO[a.plan as AddonKey]?.icon}</span>
                     <span>{ADDON_INFO[a.plan as AddonKey]?.name || a.plan}</span>
@@ -220,11 +221,11 @@ export default function PlanesPage() {
                           {activeBase.credits_used.toLocaleString()} / {activeBase.credits_limit.toLocaleString()}
                         </span>
                       </div>
-                      <div style={{ height: 5, background: "#1f2937", borderRadius: 3 }}>
+                      <div style={{ height: 5, background: "var(--surface-3)", borderRadius: 3 }}>
                         <div style={{
                           height: "100%",
                           width: `${Math.min(pct, 100)}%`,
-                          background: pct > 80 ? "#ef4444" : "#3b82f6",
+                          background: pct > 80 ? "#ef4444" : "var(--brand)",
                           borderRadius: 3,
                         }} />
                       </div>
@@ -246,11 +247,11 @@ export default function PlanesPage() {
                           {a.credits_used.toLocaleString()} / {a.credits_limit.toLocaleString()}
                         </span>
                       </div>
-                      <div style={{ height: 5, background: "#1f2937", borderRadius: 3 }}>
+                      <div style={{ height: 5, background: "var(--surface-3)", borderRadius: 3 }}>
                         <div style={{
                           height: "100%",
                           width: `${Math.min(pct, 100)}%`,
-                          background: pct > 80 ? "#ef4444" : "#3b82f6",
+                          background: pct > 80 ? "#ef4444" : "var(--brand)",
                           borderRadius: 3,
                         }} />
                       </div>
@@ -273,11 +274,11 @@ export default function PlanesPage() {
                   return (
                     <div key={h.month} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12 }}>
                       <span style={{ minWidth: 60, color: "var(--muted)" }}>{h.month}</span>
-                      <div style={{ flex: 1, height: 6, background: "#1f2937", borderRadius: 3 }}>
+                      <div style={{ flex: 1, height: 6, background: "var(--surface-3)", borderRadius: 3 }}>
                         <div style={{
                           height: "100%",
                           width: `${Math.min(pct, 100)}%`,
-                          background: pct > 80 ? "#ef4444" : "#3b82f6",
+                          background: pct > 80 ? "#ef4444" : "var(--brand)",
                           borderRadius: 3,
                         }} />
                       </div>
@@ -294,35 +295,50 @@ export default function PlanesPage() {
       )}
 
       {/* Planes base */}
-      <h2 style={{ fontSize: 18, marginBottom: 12 }}>Planes base</h2>
-      <p className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
-        Planes de outreach. Los agentes se contratan por separado.
-      </p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 32 }}>
+      <div style={{ textAlign: "center", marginBottom: 28 }}>
+        <h2 style={{ fontSize: 22, marginBottom: 6 }}>Planes base</h2>
+        <p className="muted" style={{ fontSize: 14 }}>
+          Planes de outreach. Los agentes se contratan por separado.
+        </p>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 20, marginBottom: 56, alignItems: "start" }}>
         {baseKeys.map((k) => {
           const p = PLAN_INFO[k];
           const isCurrent = activeBase?.plan === k && !activeBase?.cancel_at_period_end;
           const isCancelling = activeBase?.plan === k && activeBase?.cancel_at_period_end;
+          const isFeatured = p.popular && !isCurrent && !isCancelling;
           return (
             <div
               key={k}
-              className="card"
               style={{
-                padding: 20,
+                display: "flex",
+                flexDirection: "column",
+                padding: isFeatured ? "32px 24px" : "28px 24px",
+                borderRadius: "var(--radius-lg)",
                 opacity: isCancelling ? 0.6 : 1,
-                ...(isCurrent ? { borderColor: "#22c55e", borderWidth: 2 } : {}),
-                ...(p.popular && !isCurrent && !isCancelling ? { borderColor: "var(--brand)", borderWidth: 2 } : {}),
+                background: isFeatured ? "var(--text)" : "var(--card)",
+                border: isCurrent ? "2px solid var(--success)" : isFeatured ? "none" : "1px solid var(--line)",
+                boxShadow: isFeatured ? "var(--shadow-lg)" : "var(--shadow-sm)",
+                transform: isFeatured ? "translateY(-8px)" : "none",
+                transition: "transform 200ms ease, box-shadow 200ms ease",
               }}
             >
-              {p.popular && !isCurrent && !isCancelling && <span className="badge">Más elegido</span>}
-              {isCurrent && <span className="badge" style={{ background: "#22c55e20", color: "#22c55e" }}>Tu plan</span>}
-              {isCancelling && <span className="badge" style={{ background: "#eab30820", color: "#eab308" }}>Cancelando</span>}
-              <h3 style={{ margin: "8px 0 2px" }}>{p.name}</h3>
-              <div style={{ fontSize: 28, fontWeight: 700 }}>
-                {p.price}<span style={{ fontSize: 14, color: "var(--muted)" }}>{p.period}</span>
+              <div style={{ minHeight: 24, marginBottom: 4 }}>
+                {isFeatured && <span className="badge" style={{ background: "var(--brand)", color: "#fff" }}>Más elegido</span>}
+                {isCurrent && <span className="badge" style={{ background: "#22c55e20", color: "#22c55e" }}>Tu plan</span>}
+                {isCancelling && <span className="badge" style={{ background: "#eab30820", color: "#eab308" }}>Cancelando</span>}
+              </div>
+              <h3 style={{ margin: "4px 0 2px", color: isFeatured ? "#fff" : "var(--text)" }}>{p.name}</h3>
+              <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-0.02em", color: isFeatured ? "#fff" : "var(--text)" }}>
+                {p.price}
+                <span style={{ fontSize: 14, fontWeight: 500, color: isFeatured ? "rgba(255,255,255,0.65)" : "var(--muted)" }}>{p.period}</span>
               </div>
 
-              <ul style={{ margin: "12px 0 16px", paddingLeft: 18, color: "var(--muted)", fontSize: 13 }}>
+              <ul style={{
+                margin: "16px 0 24px", paddingLeft: 18, fontSize: 13.5, lineHeight: 1.9,
+                color: isFeatured ? "rgba(255,255,255,0.8)" : "var(--text-secondary)",
+                flex: 1,
+              }}>
                 {p.features.map((f) => (
                   <li key={f}>{f}</li>
                 ))}
@@ -346,23 +362,14 @@ export default function PlanesPage() {
                 <div style={{ textAlign: "center", padding: 8, fontSize: 13, color: "#eab308" }}>
                   Se cancela el {activeBase?.current_period_end ? new Date(activeBase.current_period_end).toLocaleDateString("es") : ""}
                 </div>
-              ) : activeBase ? (
-                <button
-                  className="btn"
-                  style={{ width: "100%" }}
-                  onClick={() => handleChoose(k)}
-                  disabled={busy !== null}
-                >
-                  {busy === k ? "Redirigiendo..." : "Cambiar a este plan"}
-                </button>
               ) : (
                 <button
                   className="btn"
-                  style={{ width: "100%" }}
+                  style={isFeatured ? { width: "100%", background: "#fff", color: "var(--text)" } : { width: "100%" }}
                   onClick={() => handleChoose(k)}
                   disabled={busy !== null}
                 >
-                  {busy === k ? "Redirigiendo..." : "Elegir plan"}
+                  {busy === k ? "Redirigiendo..." : activeBase ? "Cambiar a este plan" : "Elegir plan"}
                 </button>
               )}
             </div>
@@ -371,11 +378,13 @@ export default function PlanesPage() {
       </div>
 
       {/* Agentes independientes */}
-      <h2 style={{ fontSize: 18, marginBottom: 4 }}>Agentes independientes</h2>
-      <p className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
-        Contratá agentes especializados sin necesidad de un plan base.
-      </p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 16 }}>
+      <div style={{ textAlign: "center", marginBottom: 28 }}>
+        <h2 style={{ fontSize: 22, marginBottom: 6 }}>Agentes independientes</h2>
+        <p className="muted" style={{ fontSize: 14 }}>
+          Contratá agentes especializados sin necesidad de un plan base.
+        </p>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 20 }}>
         {addonKeys.map((k) => {
           const a = ADDON_INFO[k];
           const isCurrent = activeAddons.some((s) => s.plan === k && !s.cancel_at_period_end);
@@ -386,20 +395,27 @@ export default function PlanesPage() {
               key={k}
               className="card"
               style={{
-                padding: 20,
+                padding: 24,
+                borderRadius: "var(--radius-lg)",
                 opacity: isCurrent ? 1 : isCancelling ? 0.6 : 1,
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-                <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                  <span style={{ fontSize: 28 }}>{a.icon}</span>
+                <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+                  <span style={{
+                    fontSize: 22, width: 44, height: 44, borderRadius: "var(--radius-md)",
+                    background: "var(--brand-tint)", display: "flex", alignItems: "center",
+                    justifyContent: "center", flexShrink: 0,
+                  }}>
+                    {a.icon}
+                  </span>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 16 }}>{a.name}</div>
-                    <div className="muted" style={{ fontSize: 13 }}>{a.description}</div>
+                    <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{a.description}</div>
                   </div>
                 </div>
-                <div style={{ fontSize: 20, fontWeight: 700, whiteSpace: "nowrap" }}>
-                  {a.price}<span style={{ fontSize: 12, color: "var(--muted)" }}>{a.period}</span>
+                <div style={{ fontSize: 20, fontWeight: 700, whiteSpace: "nowrap", letterSpacing: "-0.01em" }}>
+                  {a.price}<span style={{ fontSize: 12, fontWeight: 500, color: "var(--muted)" }}>{a.period}</span>
                 </div>
               </div>
 
@@ -424,7 +440,7 @@ export default function PlanesPage() {
                   </div>
                 ) : sub && sub.status === "past_due" ? (
                   <div style={{ display: "flex", gap: 8 }}>
-                    <div style={{ flex: 1, textAlign: "center", padding: 8, background: "#78350f", borderRadius: 6, color: "#fbbf24", fontSize: 13 }}>
+                    <div style={{ flex: 1, textAlign: "center", padding: 8, background: "#fbf0dd", borderRadius: 6, color: "var(--warm)", fontSize: 13 }}>
                       ⚠️ Pago pendiente
                     </div>
                     <button
@@ -453,7 +469,7 @@ export default function PlanesPage() {
       </div>
 
       {error && (
-        <div style={{ marginTop: 16, padding: 12, background: "#3b1c1c", borderRadius: 8, fontSize: 13 }}>
+        <div style={{ marginTop: 16, padding: 12, background: "#fbeae8", borderRadius: 8, fontSize: 13 }}>
           ❌ {error}
         </div>
       )}

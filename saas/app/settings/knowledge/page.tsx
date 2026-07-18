@@ -100,7 +100,7 @@ export default function KnowledgePage() {
               if (file) upload(file);
             }}
             style={{
-              background: "#0d1020", border: "1px solid var(--line)",
+              background: "var(--card)", border: "1px solid var(--line-strong)",
               color: "var(--text)", borderRadius: 8, padding: "8px 12px",
               fontSize: 14, fontFamily: "inherit", flex: 1,
             }}
@@ -176,7 +176,7 @@ export default function KnowledgePage() {
                     </p>
                     {doc.okf_content.entries.map((entry, i) => (
                       <div key={i} style={{
-                        background: "#0d1020", borderRadius: 6, padding: 10, marginTop: 6,
+                        background: "var(--surface-2)", borderRadius: 6, padding: 10, marginTop: 6,
                         borderLeft: "3px solid var(--brand)",
                       }}>
                         <div style={{ fontWeight: 600, fontSize: 13 }}>{entry.title}</div>

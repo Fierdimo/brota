@@ -223,14 +223,14 @@ export default function DashboardPage() {
       {account?.status === "past_due" && (
         <div style={{
           padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "#78350f", border: "1px solid #92400e",
+          background: "#fbf0dd", border: "1px solid #f0d9ac",
           display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 14, color: "#fbbf24" }}>
+            <div style={{ fontWeight: 600, fontSize: 14, color: "var(--warm)" }}>
               ⚠️ Pago pendiente
             </div>
-            <div style={{ fontSize: 13, color: "#fde68a", marginTop: 2 }}>
+            <div style={{ fontSize: 13, color: "var(--warm)", marginTop: 2 }}>
               Tu acceso se mantiene hasta{" "}
               {pastDueBase?.current_period_end
                 ? new Date(pastDueBase.current_period_end).toLocaleDateString("es", {
@@ -253,7 +253,7 @@ export default function DashboardPage() {
       {account?.status === "canceled" && !effectiveBase && activeAddons.length === 0 && (
         <div style={{
           padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "#1f2937", border: "1px solid #374151",
+          background: "var(--surface-2)", border: "1px solid var(--line-strong)",
           display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
           <div>
@@ -273,14 +273,14 @@ export default function DashboardPage() {
       {cancellingBase && (
         <div style={{
           padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "#78350f", border: "1px solid #92400e",
+          background: "#fbf0dd", border: "1px solid #f0d9ac",
           display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 14, color: "#fbbf24" }}>
+            <div style={{ fontWeight: 600, fontSize: 14, color: "var(--warm)" }}>
               📅 Plan cancelado
             </div>
-            <div style={{ fontSize: 13, color: "#fde68a", marginTop: 2 }}>
+            <div style={{ fontSize: 13, color: "var(--warm)", marginTop: 2 }}>
               Tu plan sigue activo hasta el{" "}
               {new Date(cancellingBase.current_period_end!).toLocaleDateString("es", {
                 day: "numeric", month: "long",
@@ -296,14 +296,14 @@ export default function DashboardPage() {
       {account?.status === "inactive" && (
         <div style={{
           padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "#1e3a5f", border: "1px solid #2563eb",
+          background: "#e8f1fa", border: "1px solid #bcd9f0",
           display: "flex", justifyContent: "space-between", alignItems: "center",
         }}>
           <div>
-            <div style={{ fontWeight: 600, fontSize: 14, color: "#60a5fa" }}>
+            <div style={{ fontWeight: 600, fontSize: 14, color: "var(--cold)" }}>
               Empieza automatizando tu negocio
             </div>
-            <div style={{ fontSize: 13, color: "#93c5fd", marginTop: 2 }}>
+            <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>
               Elige un plan base o contrata un agente independiente.
             </div>
           </div>
@@ -348,17 +348,17 @@ export default function DashboardPage() {
                       <span style={{ fontSize: 12, color: "var(--muted)" }}>
                         {cb.used.toLocaleString()} / {cb.limit.toLocaleString()}
                         {cb.purchasedCredits > 0 && (
-                          <span style={{ color: "#3b82f6", marginLeft: 4 }}>
+                          <span style={{ color: "var(--brand)", marginLeft: 4 }}>
                             (+{cb.purchasedCredits.toLocaleString()} comprados)
                           </span>
                         )}
                       </span>
                     </div>
-                    <div style={{ height: 6, background: "#1f2937", borderRadius: 3 }}>
+                    <div style={{ height: 6, background: "var(--surface-3)", borderRadius: 3 }}>
                       <div style={{
                         height: "100%",
                         width: `${Math.min(cb.percentage, 100)}%`,
-                        background: cb.percentage > 80 ? "#ef4444" : "#3b82f6",
+                        background: cb.percentage > 80 ? "#ef4444" : "var(--brand)",
                         borderRadius: 3,
                         transition: "width 0.3s",
                       }} />
@@ -371,7 +371,7 @@ export default function DashboardPage() {
                             onClick={() => buyTokens("tokens_10k", cb.subscriptionId)}
                             disabled={buyingTokens !== null}
                             style={{
-                              background: "none", border: "none", color: "#3b82f6",
+                              background: "none", border: "none", color: "var(--brand)",
                               cursor: "pointer", fontSize: 11, fontWeight: 600, padding: 0,
                             }}
                           >
@@ -402,7 +402,7 @@ export default function DashboardPage() {
                 return (
                   <span key={a.id} style={{
                     display: "inline-flex", alignItems: "center", gap: 4,
-                    padding: "4px 10px", background: "#1f2937", borderRadius: 6, fontSize: 13,
+                    padding: "4px 10px", background: "var(--surface-3)", borderRadius: 6, fontSize: 13,
                   }}>
                     {info?.icon} {info?.name || a.plan}
                   </span>
@@ -413,7 +413,7 @@ export default function DashboardPage() {
                 return (
                   <span key={a.id} style={{
                     display: "inline-flex", alignItems: "center", gap: 4,
-                    padding: "4px 10px", background: "#78350f", borderRadius: 6, fontSize: 13, color: "#fbbf24",
+                    padding: "4px 10px", background: "#fbf0dd", borderRadius: 6, fontSize: 13, color: "var(--warm)",
                   }}>
                     {info?.icon} {info?.name || a.plan} ⚠️ pago pendiente
                   </span>
@@ -424,7 +424,7 @@ export default function DashboardPage() {
                 return (
                   <span key={a.id} style={{
                     display: "inline-flex", alignItems: "center", gap: 4,
-                    padding: "4px 10px", background: "#1f2937", borderRadius: 6, fontSize: 13,
+                    padding: "4px 10px", background: "var(--surface-3)", borderRadius: 6, fontSize: 13,
                   }}>
                     {info?.icon} {info?.name || a.plan}
                     <span style={{ color: "#eab308", fontSize: 11 }}>(cancelando)</span>
@@ -500,7 +500,7 @@ export default function DashboardPage() {
                   href={`/agents/${agent.id}`}
                   style={{
                     display: "flex", alignItems: "center", gap: 16,
-                    padding: 16, background: "#11142a", borderRadius: 8,
+                    padding: 16, background: "var(--surface-2)", borderRadius: 8,
                     textDecoration: "none", color: "var(--text)",
                   }}
                 >
@@ -519,10 +519,10 @@ export default function DashboardPage() {
                     <div style={{ fontSize: 13 }}>{agent.usage_count} / {agent.usage_limit}</div>
                     <div className="muted" style={{ fontSize: 11 }}>usos</div>
                   </div>
-                  <div style={{ width: 60, height: 6, background: "#1f2937", borderRadius: 3 }}>
+                  <div style={{ width: 60, height: 6, background: "var(--surface-3)", borderRadius: 3 }}>
                     <div style={{
                       height: "100%", width: `${Math.min(usagePercent, 100)}%`,
-                      background: usagePercent > 80 ? "#ef4444" : "#3b82f6", borderRadius: 3,
+                      background: usagePercent > 80 ? "#ef4444" : "var(--brand)", borderRadius: 3,
                     }} />
                   </div>
                 </a>
@@ -555,7 +555,7 @@ export default function DashboardPage() {
             {tickets.slice(0, 3).map((ticket) => (
               <div key={ticket.id} style={{
                 display: "flex", justifyContent: "space-between", alignItems: "center",
-                padding: 12, background: "#11142a", borderRadius: 8,
+                padding: 12, background: "var(--card)", borderRadius: 8,
               }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>
