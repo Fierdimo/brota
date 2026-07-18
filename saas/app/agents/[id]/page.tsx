@@ -80,7 +80,7 @@ const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string }> = {
 // Agentes que NO muestran tab de conversaciones por defecto
 const HIDE_CONVERSATIONS: AgentType[] = ["leadgen", "research"];
 
-type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels" | "api" | "crm" | "calendar" | "tickets";
+type Tab = "config" | "prompt" | "docs" | "conversations" | "test" | "channels" | "api" | "crm" | "calendar" | "tickets" | "content";
 
 const INPUT_STYLE: React.CSSProperties = {
   width: "100%", padding: 10, background: "#0d1020",
@@ -359,14 +359,14 @@ function PromptTab({ agentId, agentType, config, onConfigChange }: {
       { key: "business_hours", label: "Horario de atención", placeholder: "Lun-Vie 9:00-18:00" },
       { key: "welcome_message", label: "Mensaje de bienvenida", placeholder: "¡Hola! ¿En qué puedo ayudarte?" },
     ],
+    // topics/platforms (content) y focus_areas/competitors (research) NO van acá: son
+    // arrays y ya los maneja la tab "Configuración" (ContentConfig/ResearchConfig) con
+    // el editor correcto. Tenerlos duplicados acá como texto plano hacía que las dos tabs
+    // pisaran la misma clave de config con tipos distintos (string vs. string[]).
     content: [
       { key: "tone", label: "Tono", placeholder: "profesional, casual, amigable..." },
-      { key: "topics", label: "Temas principales", placeholder: "marketing, productos, tips" },
     ],
-    research: [
-      { key: "focus_areas", label: "Áreas de enfoque", placeholder: "competidores, tendencias" },
-      { key: "competitors", label: "Competidores", placeholder: "competidor1.com, competitor2.com" },
-    ],
+    research: [],
     invoice: [],
   };
 
@@ -951,6 +951,705 @@ function TicketsTab({ agentId }: { agentId: string }) {
               )}
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Tab: Content — wizard de libreto → plataformas → salida ────
+
+type ContentPlatform = "linkedin" | "twitter" | "tiktok" | "instagram" | "facebook";
+type ContentOutputFormat = "post" | "video_script" | "avatar_video" | "generative_clip";
+type ContentDraftStatus = "draft" | "approved";
+type ContentOutputStatus = "draft" | "generating" | "published" | "failed";
+type WizardStep = "objective" | "draft_review" | "platform_selection" | "outputs";
+
+type ScriptScene = { number: number; visual: string; dialogue: string; on_screen_text: string };
+type ScriptContent = { hook: string; scenes: ScriptScene[] };
+
+type ContentDraft = {
+  id: string;
+  objective: string;
+  key_message: string | null;
+  talking_points: string[];
+  hashtags: string[];
+  cta: string | null;
+  status: ContentDraftStatus;
+  created_at: string;
+};
+
+type ContentOutput = {
+  id: string;
+  draft_id: string;
+  platform: ContentPlatform;
+  format: ContentOutputFormat;
+  body: string;
+  script_scenes: ScriptContent | null;
+  caption: string | null;
+  hashtags: string[];
+  video_url: string | null;
+  video_error: string | null;
+  status: ContentOutputStatus;
+  created_at: string;
+};
+
+const CONTENT_PLATFORM_FORMATS: Record<ContentPlatform, ContentOutputFormat[]> = {
+  linkedin: ["post"],
+  twitter: ["post"],
+  tiktok: ["video_script", "avatar_video", "generative_clip"],
+  instagram: ["video_script", "avatar_video", "generative_clip"],
+  facebook: ["video_script", "avatar_video", "generative_clip"],
+};
+
+const CONTENT_FORMAT_LABEL: Record<ContentOutputFormat, string> = {
+  post: "Post de texto",
+  video_script: "Solo guion",
+  avatar_video: "Avatar hablando",
+  generative_clip: "Clip generativo",
+};
+
+const CONTENT_PLATFORM_LABEL: Record<ContentPlatform, string> = {
+  linkedin: "LinkedIn", twitter: "Twitter/X", tiktok: "TikTok", instagram: "Instagram", facebook: "Facebook",
+};
+
+const CONTENT_OUTPUT_STATUS_LABEL: Record<ContentOutputStatus, string> = {
+  draft: "Borrador", generating: "Generando...", published: "Publicado", failed: "Falló",
+};
+
+const CONTENT_OUTPUT_STATUS_COLOR: Record<ContentOutputStatus, string> = {
+  draft: "#3b82f6", generating: "#f59e0b", published: "#22c55e", failed: "#ef4444",
+};
+
+// ── Card de una salida individual (reusada en la lista anidada) ──
+
+function OutputCard({ output, onUpdate, onDelete }: {
+  output: ContentOutput;
+  onUpdate: (updates: Record<string, unknown>) => void;
+  onDelete: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [editBody, setEditBody] = useState(output.body);
+
+  return (
+    <div style={{ padding: 12, background: "#0a0d18", borderRadius: 8, border: "1px solid var(--line)" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+        <div style={{ fontSize: 13, fontWeight: 600 }}>
+          {CONTENT_PLATFORM_LABEL[output.platform]} · {CONTENT_FORMAT_LABEL[output.format]}
+        </div>
+        <span style={{
+          fontSize: 11, padding: "2px 8px", borderRadius: 4,
+          background: `${CONTENT_OUTPUT_STATUS_COLOR[output.status]}20`,
+          color: CONTENT_OUTPUT_STATUS_COLOR[output.status],
+        }}>
+          {CONTENT_OUTPUT_STATUS_LABEL[output.status]}
+        </span>
+      </div>
+
+      {output.status === "generating" && (
+        <p className="muted" style={{ fontSize: 12 }}>
+          Generando video, puede tardar unos minutos. Esta lista se actualiza sola.
+        </p>
+      )}
+
+      {output.status === "failed" && (
+        <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 8 }}>
+          {output.video_error || "Falló la generación."}
+        </div>
+      )}
+
+      {output.video_url && (
+        <video src={output.video_url} controls style={{ width: "100%", maxWidth: 320, borderRadius: 6, marginBottom: 8 }} />
+      )}
+
+      {editing ? (
+        <div style={{ marginBottom: 8 }}>
+          <textarea
+            value={editBody}
+            onChange={(e) => setEditBody(e.target.value)}
+            rows={6}
+            style={{ ...INPUT_STYLE, resize: "vertical", fontFamily: "monospace", fontSize: 12 }}
+          />
+          <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+            <button
+              className="btn"
+              style={{ fontSize: 11, padding: "4px 10px" }}
+              onClick={() => { onUpdate({ body: editBody }); setEditing(false); }}
+            >
+              Guardar
+            </button>
+            <button className="btn btn-ghost" style={{ fontSize: 11, padding: "4px 10px" }} onClick={() => setEditing(false)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : output.format !== "post" && output.script_scenes ? (
+        <div style={{ fontSize: 12, marginBottom: 8 }}>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Hook: {output.script_scenes.hook}</div>
+          {output.script_scenes.scenes.map((scene) => (
+            <div key={scene.number} style={{ padding: "6px 0", borderTop: "1px solid #1a1d2e" }}>
+              <div style={{ color: "var(--muted)" }}>Escena {scene.number}</div>
+              <div>Se ve: {scene.visual}</div>
+              <div>Se dice: {scene.dialogue}</div>
+              {scene.on_screen_text && <div>Texto en pantalla: {scene.on_screen_text}</div>}
+            </div>
+          ))}
+          {output.caption && (
+            <div style={{ marginTop: 6, padding: 8, background: "#0d1020", borderRadius: 6 }}>
+              <div style={{ color: "var(--muted)", fontSize: 11 }}>Caption</div>
+              {output.caption}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div style={{ fontSize: 13, marginBottom: 8, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+          {output.body}
+        </div>
+      )}
+
+      {output.hashtags.length > 0 && (
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 8 }}>
+          {output.hashtags.map((h) => (
+            <span key={h} style={{ fontSize: 11, padding: "2px 8px", borderRadius: 4, background: "#3b82f620", color: "#3b82f6" }}>
+              #{h.replace(/^#/, "")}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {output.status !== "generating" && !editing && (
+        <div style={{ display: "flex", gap: 6 }}>
+          <button
+            className="btn btn-ghost"
+            style={{ fontSize: 11, padding: "4px 10px" }}
+            onClick={() => { setEditing(true); setEditBody(output.body); }}
+          >
+            Editar
+          </button>
+          {output.status === "draft" && (
+            <button
+              className="btn btn-ghost"
+              style={{ fontSize: 11, padding: "4px 10px", color: "#22c55e" }}
+              onClick={() => onUpdate({ status: "published" })}
+            >
+              Marcar publicado
+            </button>
+          )}
+          <button
+            className="btn btn-ghost"
+            style={{ fontSize: 11, padding: "4px 10px", color: "#ef4444" }}
+            onClick={onDelete}
+          >
+            Eliminar
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Wizard: objetivo → libreto → plataformas → salida ────
+
+type PlatformSelection = {
+  platform: ContentPlatform;
+  format: ContentOutputFormat;
+  estimatedCredits: number | null;
+  estimating: boolean;
+};
+
+function ContentWizard({ agentId, platforms, initialDraft, initialStep, onClose, onDone }: {
+  agentId: string;
+  platforms: string[];
+  initialDraft?: ContentDraft;
+  initialStep?: WizardStep;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const availablePlatforms = platforms.filter(
+    (p): p is ContentPlatform => p in CONTENT_PLATFORM_FORMATS
+  );
+
+  const [step, setStep] = useState<WizardStep>(initialStep || "objective");
+  const [objective, setObjective] = useState("");
+  const [draft, setDraft] = useState<ContentDraft | null>(initialDraft || null);
+  const [keyMessage, setKeyMessage] = useState(initialDraft?.key_message || "");
+  const [talkingPoints, setTalkingPoints] = useState<string[]>(initialDraft?.talking_points || []);
+  const [hashtags, setHashtags] = useState<string[]>(initialDraft?.hashtags || []);
+  const [cta, setCta] = useState(initialDraft?.cta || "");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const [selections, setSelections] = useState<PlatformSelection[]>([]);
+  const [pendingPlatform, setPendingPlatform] = useState<ContentPlatform | "">("");
+  const [pendingFormat, setPendingFormat] = useState<ContentOutputFormat | "">("");
+  const [outputResults, setOutputResults] = useState<Record<number, { status: "pending" | "done" | "error"; message?: string }>>({});
+
+  async function handleGenerateDraft() {
+    if (!objective.trim()) return;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/agents/${agentId}/content-drafts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ objective: objective.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Error generando el libreto");
+        setLoading(false);
+        return;
+      }
+      setDraft(data.draft);
+      setKeyMessage(data.draft.key_message || "");
+      setTalkingPoints(data.draft.talking_points || []);
+      setHashtags(data.draft.hashtags || []);
+      setCta(data.draft.cta || "");
+      setStep("draft_review");
+    } catch {
+      setError("Error de conexión");
+    }
+    setLoading(false);
+  }
+
+  async function saveDraftEdits(extra?: Record<string, unknown>): Promise<ContentDraft | null> {
+    if (!draft) return null;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/agents/${agentId}/content-drafts`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft_id: draft.id, key_message: keyMessage, talking_points: talkingPoints, hashtags, cta, ...extra }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Error guardando");
+        setLoading(false);
+        return null;
+      }
+      setDraft(data.draft);
+      setLoading(false);
+      return data.draft as ContentDraft;
+    } catch {
+      setError("Error de conexión");
+      setLoading(false);
+      return null;
+    }
+  }
+
+  async function handleApprove() {
+    const updated = await saveDraftEdits({ status: "approved" });
+    if (updated) setStep("platform_selection");
+  }
+
+  const formatOptions = pendingPlatform ? CONTENT_PLATFORM_FORMATS[pendingPlatform] : [];
+
+  function addSelection() {
+    if (!pendingPlatform || !pendingFormat) return;
+    if (selections.some((s) => s.platform === pendingPlatform && s.format === pendingFormat)) return;
+    const needsEstimate = pendingFormat === "avatar_video" || pendingFormat === "generative_clip";
+    setSelections((prev) => [...prev, { platform: pendingPlatform, format: pendingFormat, estimatedCredits: null, estimating: needsEstimate }]);
+    setPendingPlatform("");
+    setPendingFormat("");
+  }
+
+  function removeSelection(idx: number) {
+    setSelections((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  // Estimar costo de cada selección de video recién agregada (una vez, no en loop).
+  useEffect(() => {
+    selections.forEach((sel, idx) => {
+      if (!sel.estimating || !draft) return;
+      fetch(`/api/agents/${agentId}/content-outputs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft_id: draft.id, platform: sel.platform, format: sel.format, confirm: false }),
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          setSelections((prev) => prev.map((s, i) => (i === idx ? { ...s, estimatedCredits: data.estimated_credits ?? null, estimating: false } : s)));
+        })
+        .catch(() => setSelections((prev) => prev.map((s, i) => (i === idx ? { ...s, estimating: false } : s))));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selections.length]);
+
+  async function handleGenerateOutputs() {
+    if (!draft || selections.length === 0) return;
+    setStep("outputs");
+    setOutputResults(Object.fromEntries(selections.map((_, i) => [i, { status: "pending" as const }])));
+
+    await Promise.allSettled(
+      selections.map(async (sel, idx) => {
+        try {
+          const res = await fetch(`/api/agents/${agentId}/content-outputs`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ draft_id: draft.id, platform: sel.platform, format: sel.format, confirm: true }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            setOutputResults((prev) => ({ ...prev, [idx]: { status: "error", message: data.error } }));
+          } else {
+            setOutputResults((prev) => ({ ...prev, [idx]: { status: "done" } }));
+          }
+        } catch {
+          setOutputResults((prev) => ({ ...prev, [idx]: { status: "error", message: "Error de conexión" } }));
+        }
+      })
+    );
+  }
+
+  return (
+    <div style={{ padding: 16, background: "#0d1020", borderRadius: 8, border: "1px solid var(--line)", marginBottom: 20 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, color: "var(--muted)" }}>
+          {step === "objective" && "Paso 1 de 4 · Objetivo"}
+          {step === "draft_review" && "Paso 2 de 4 · Revisar libreto"}
+          {step === "platform_selection" && "Paso 3 de 4 · Elegir dónde publicar"}
+          {step === "outputs" && "Paso 4 de 4 · Generando"}
+        </div>
+        <button className="btn btn-ghost" style={{ fontSize: 11, padding: "4px 10px" }} onClick={onClose}>Cerrar</button>
+      </div>
+
+      {error && <div style={{ fontSize: 12, color: "#ef4444", marginBottom: 12 }}>{error}</div>}
+
+      {step === "objective" && (
+        <div style={{ display: "grid", gap: 10 }}>
+          <div>
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>
+              ¿Cuál es tu objetivo con este contenido?
+            </label>
+            <textarea
+              value={objective}
+              onChange={(e) => setObjective(e.target.value)}
+              placeholder="ej: promocionar el nuevo menú de la semana, explicar cómo funciona mi servicio..."
+              rows={3}
+              style={{ ...INPUT_STYLE, resize: "vertical" }}
+            />
+          </div>
+          <button className="btn" onClick={handleGenerateDraft} disabled={!objective.trim() || loading} style={{ justifySelf: "start" }}>
+            {loading ? "Generando..." : "Generar libreto"}
+          </button>
+        </div>
+      )}
+
+      {step === "draft_review" && (
+        <div style={{ display: "grid", gap: 10 }}>
+          <div>
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Mensaje central</label>
+            <textarea value={keyMessage} onChange={(e) => setKeyMessage(e.target.value)} rows={2} style={{ ...INPUT_STYLE, resize: "vertical" }} />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Puntos a cubrir</label>
+            {talkingPoints.map((point, i) => (
+              <div key={i} style={{ display: "flex", gap: 6, marginBottom: 6 }}>
+                <input
+                  type="text"
+                  value={point}
+                  onChange={(e) => setTalkingPoints((prev) => prev.map((p, idx) => (idx === i ? e.target.value : p)))}
+                  style={INPUT_STYLE}
+                />
+                <button
+                  className="btn btn-ghost"
+                  style={{ fontSize: 11, padding: "0 10px" }}
+                  onClick={() => setTalkingPoints((prev) => prev.filter((_, idx) => idx !== i))}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <button className="btn btn-ghost" style={{ fontSize: 11, padding: "4px 10px" }} onClick={() => setTalkingPoints((prev) => [...prev, ""])}>
+              + Agregar punto
+            </button>
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Hashtags (separados por coma)</label>
+            <input
+              type="text"
+              value={hashtags.join(", ")}
+              onChange={(e) => setHashtags(e.target.value.split(",").map((h) => h.trim()).filter(Boolean))}
+              style={INPUT_STYLE}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Llamado a la acción (opcional)</label>
+            <input type="text" value={cta} onChange={(e) => setCta(e.target.value)} style={INPUT_STYLE} />
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-ghost" onClick={() => saveDraftEdits()} disabled={loading}>Guardar cambios</button>
+            <button className="btn" onClick={handleApprove} disabled={loading}>Aprobar y continuar</button>
+          </div>
+        </div>
+      )}
+
+      {step === "platform_selection" && (
+        <div style={{ display: "grid", gap: 10 }}>
+          {availablePlatforms.length === 0 ? (
+            <p className="muted" style={{ fontSize: 13 }}>Configurá al menos una plataforma en la tab Configuración.</p>
+          ) : (
+            <>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 10, alignItems: "end" }}>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Plataforma</label>
+                  <select
+                    value={pendingPlatform}
+                    onChange={(e) => { setPendingPlatform(e.target.value as ContentPlatform); setPendingFormat(""); }}
+                    style={INPUT_STYLE}
+                  >
+                    <option value="">Elegir...</option>
+                    {availablePlatforms.map((p) => (
+                      <option key={p} value={p}>{CONTENT_PLATFORM_LABEL[p]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Formato</label>
+                  <select
+                    value={pendingFormat}
+                    onChange={(e) => setPendingFormat(e.target.value as ContentOutputFormat)}
+                    disabled={!pendingPlatform}
+                    style={INPUT_STYLE}
+                  >
+                    <option value="">Elegir...</option>
+                    {formatOptions.map((f) => (
+                      <option key={f} value={f}>{CONTENT_FORMAT_LABEL[f]}</option>
+                    ))}
+                  </select>
+                </div>
+                <button className="btn btn-ghost" onClick={addSelection} disabled={!pendingPlatform || !pendingFormat}>+ Agregar</button>
+              </div>
+
+              {selections.length > 0 && (
+                <div style={{ display: "grid", gap: 6 }}>
+                  {selections.map((sel, i) => (
+                    <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: "#0a0d18", borderRadius: 6, fontSize: 12 }}>
+                      <span>{CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}</span>
+                      <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                        {(sel.format === "avatar_video" || sel.format === "generative_clip") && (
+                          <span style={{ color: sel.estimatedCredits && sel.estimatedCredits > 500 ? "#f59e0b" : "var(--muted)" }}>
+                            {sel.estimating ? "calculando..." : sel.estimatedCredits !== null ? `~${sel.estimatedCredits.toLocaleString()} créditos` : ""}
+                          </span>
+                        )}
+                        <button className="btn btn-ghost" style={{ fontSize: 11, padding: "2px 8px" }} onClick={() => removeSelection(i)}>Quitar</button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button className="btn" onClick={handleGenerateOutputs} disabled={selections.length === 0} style={{ justifySelf: "start" }}>
+                Generar {selections.length > 1 ? `${selections.length} salidas` : "salida"}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {step === "outputs" && (
+        <div style={{ display: "grid", gap: 8 }}>
+          {selections.map((sel, i) => {
+            const result = outputResults[i];
+            return (
+              <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", background: "#0a0d18", borderRadius: 6, fontSize: 12 }}>
+                <span>{CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}</span>
+                <span style={{ color: result?.status === "done" ? "#22c55e" : result?.status === "error" ? "#ef4444" : "#f59e0b" }}>
+                  {result?.status === "done" ? "Generado ✓" : result?.status === "error" ? (result.message || "Error") : "Generando..."}
+                </span>
+              </div>
+            );
+          })}
+          <button className="btn" onClick={onDone} style={{ justifySelf: "start", marginTop: 8 }}>Listo</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Tab principal: lista de libretos con sus salidas anidadas ────
+
+function ContentPiecesTab({ agentId, platforms }: { agentId: string; platforms: string[] }) {
+  const [drafts, setDrafts] = useState<ContentDraft[]>([]);
+  const [outputsByDraft, setOutputsByDraft] = useState<Record<string, ContentOutput[]>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(true);
+  const [wizard, setWizard] = useState<{ initialDraft?: ContentDraft; initialStep?: WizardStep } | null>(null);
+
+  async function loadDrafts() {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/content-drafts`);
+      const data = await res.json();
+      setDrafts(data.drafts || []);
+    } catch { /* ignore */ }
+    setLoading(false);
+  }
+
+  useEffect(() => { loadDrafts(); }, [agentId]);
+
+  async function loadOutputsFor(draftId: string) {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/content-outputs?draft_id=${draftId}`);
+      const data = await res.json();
+      setOutputsByDraft((prev) => ({ ...prev, [draftId]: data.outputs || [] }));
+    } catch { /* ignore */ }
+  }
+
+  function toggleExpand(draftId: string) {
+    const next = !expanded[draftId];
+    setExpanded((prev) => ({ ...prev, [draftId]: next }));
+    if (next && !outputsByDraft[draftId]) loadOutputsFor(draftId);
+  }
+
+  // Mientras haya alguna salida generando un video, refrescar solo esos drafts.
+  useEffect(() => {
+    const generatingDraftIds = Object.entries(outputsByDraft)
+      .filter(([, outs]) => outs.some((o) => o.status === "generating"))
+      .map(([draftId]) => draftId);
+    if (generatingDraftIds.length === 0) return;
+    const t = setTimeout(() => generatingDraftIds.forEach(loadOutputsFor), 5000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputsByDraft]);
+
+  async function updateOutput(draftId: string, outputId: string, updates: Record<string, unknown>) {
+    await fetch(`/api/agents/${agentId}/content-outputs`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ output_id: outputId, ...updates }),
+    });
+    loadOutputsFor(draftId);
+  }
+
+  async function deleteOutput(draftId: string, outputId: string) {
+    if (!window.confirm("¿Eliminar esta salida?")) return;
+    await fetch(`/api/agents/${agentId}/content-outputs`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ output_id: outputId }),
+    });
+    loadOutputsFor(draftId);
+  }
+
+  async function deleteDraft(draftId: string) {
+    if (!window.confirm("¿Eliminar este libreto y todas sus salidas?")) return;
+    await fetch(`/api/agents/${agentId}/content-drafts`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ draft_id: draftId }),
+    });
+    loadDrafts();
+  }
+
+  function closeWizard() {
+    setWizard(null);
+    loadDrafts();
+  }
+
+  if (loading) return <p className="muted">Cargando contenido...</p>;
+
+  return (
+    <div>
+      <p className="muted" style={{ fontSize: 13, marginBottom: 16 }}>
+        Definí un objetivo, aprobá el libreto, y elegí a qué plataformas adaptarlo — un
+        mismo libreto puede generar varias salidas, en momentos distintos.
+      </p>
+
+      {wizard ? (
+        <ContentWizard
+          agentId={agentId}
+          platforms={platforms}
+          initialDraft={wizard.initialDraft}
+          initialStep={wizard.initialStep}
+          onClose={closeWizard}
+          onDone={closeWizard}
+        />
+      ) : (
+        <button className="btn" onClick={() => setWizard({})} style={{ marginBottom: 20 }}>
+          + Nueva pieza de contenido
+        </button>
+      )}
+
+      {drafts.length === 0 ? (
+        <p className="muted" style={{ fontSize: 13 }}>No hay libretos todavía.</p>
+      ) : (
+        <div style={{ display: "grid", gap: 8 }}>
+          {drafts.map((draft) => {
+            const outputs = outputsByDraft[draft.id] || [];
+            const isExpanded = expanded[draft.id] || false;
+            return (
+              <div key={draft.id} style={{ padding: 12, background: "#0d1020", borderRadius: 8, border: "1px solid var(--line)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>{draft.key_message || draft.objective}</div>
+                    <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
+                      {new Date(draft.created_at).toLocaleString("es-CO")}
+                    </div>
+                  </div>
+                  <span style={{
+                    fontSize: 11, padding: "2px 8px", borderRadius: 4,
+                    background: draft.status === "approved" ? "#22c55e20" : "#3b82f620",
+                    color: draft.status === "approved" ? "#22c55e" : "#3b82f6",
+                  }}>
+                    {draft.status === "approved" ? "Aprobado" : "Borrador"}
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+                  {draft.status === "draft" && (
+                    <button
+                      className="btn btn-ghost"
+                      style={{ fontSize: 11, padding: "4px 10px" }}
+                      onClick={() => setWizard({ initialDraft: draft, initialStep: "draft_review" })}
+                    >
+                      Continuar
+                    </button>
+                  )}
+                  {draft.status === "approved" && (
+                    <button
+                      className="btn btn-ghost"
+                      style={{ fontSize: 11, padding: "4px 10px" }}
+                      onClick={() => setWizard({ initialDraft: draft, initialStep: "platform_selection" })}
+                    >
+                      + Agregar plataforma
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-ghost"
+                    style={{ fontSize: 11, padding: "4px 10px", color: "#ef4444" }}
+                    onClick={() => deleteDraft(draft.id)}
+                  >
+                    Eliminar
+                  </button>
+                  <button
+                    className="btn btn-ghost"
+                    style={{ fontSize: 11, padding: "4px 10px", marginLeft: "auto" }}
+                    onClick={() => toggleExpand(draft.id)}
+                  >
+                    {isExpanded ? "▼ Ocultar salidas" : `▶ Ver salidas${outputs.length ? ` (${outputs.length})` : ""}`}
+                  </button>
+                </div>
+
+                {isExpanded && (
+                  <div style={{ display: "grid", gap: 8, marginTop: 8, paddingLeft: 12, borderLeft: "2px solid #1a1d2e" }}>
+                    {outputs.length === 0 ? (
+                      <p className="muted" style={{ fontSize: 12 }}>Todavía no se generó ninguna salida para este libreto.</p>
+                    ) : (
+                      outputs.map((output) => (
+                        <OutputCard
+                          key={output.id}
+                          output={output}
+                          onUpdate={(updates) => updateOutput(draft.id, output.id, updates)}
+                          onDelete={() => deleteOutput(draft.id, output.id)}
+                        />
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -2245,6 +2944,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
     { key: "test" as Tab, label: "Probar", show: true },
     { key: "conversations" as Tab, label: "Conversaciones", show: showConversations },
     { key: "tickets" as Tab, label: "Tickets", show: agent.type === "support" },
+    { key: "content" as Tab, label: "Contenido", show: agent.type === "content" },
   ].filter((t) => t.show);
 
   return (
@@ -2432,6 +3132,13 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
         <div className="card" style={{ padding: 20 }}>
           <h2 style={{ fontSize: 16, marginBottom: 16 }}>Tickets de Soporte</h2>
           <TicketsTab agentId={id} />
+        </div>
+      )}
+
+      {activeTab === "content" && (
+        <div className="card" style={{ padding: 20 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 16 }}>Piezas de contenido</h2>
+          <ContentPiecesTab agentId={id} platforms={(config.platforms as string[]) || []} />
         </div>
       )}
     </div>

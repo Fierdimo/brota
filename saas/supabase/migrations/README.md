@@ -61,3 +61,5 @@ arreglar `conversations` (solo tenía SELECT) y `messages` (no tenía **ningún*
 | 022 | `022_fix_admin_rls.sql` | Fix RLS: políticas "service_role all X" sin `TO service_role` en admins, whatsapp_line_requests y credit_purchases exponían esas tablas a `authenticated` |
 | 023 | `023_message_dedupe_and_guards.sql` | `channel_message_id` en messages (dedupe de reintentos de webhook) + índices únicos parciales: un ticket abierto y un evento de calendario por conversación como tope |
 | 024 | `024_turn_jobs_queue.sql` | Cola `turn_jobs` para procesar turnos de agente fuera del request del webhook: `claim_turn_job()` (FOR UPDATE SKIP LOCKED + advisory lock transaccional por conversación) y `reap_stale_turn_jobs()` |
+| 025 | `025_content_drafts_and_outputs.sql` | Entregables reales del Content Agent en dos etapas: `content_drafts` (libreto platform-agnóstico, aprobable) → `content_outputs` (uno o más, por plataforma, con tracking de generación de video externo HeyGen/Kling) |
+| 026 | `026_content_videos_bucket.sql` | Bucket público `content-videos` para los videos generados, solo escribible por `service_role` |

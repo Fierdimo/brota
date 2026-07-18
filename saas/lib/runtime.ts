@@ -30,6 +30,13 @@ import {
   channelContactOf,
   type Conversation,
 } from "@/lib/conversations";
+import {
+  buildDraftInstructions,
+  buildContentFormatInstructions,
+  isPlatform,
+  isContentFormat,
+  type ApprovedDraftContext,
+} from "@/lib/content-format";
 
 // ── Memoria por conversación ──────────────────────────────────
 
@@ -163,6 +170,9 @@ export type RunAgentResult = {
   ticketType?: TicketType;
   ticketRef?: string;
   eventCreated: boolean;
+  /** Fila creada en agent_jobs para este turno — permite trazabilidad costo↔entregable
+   * (ej. content_pieces.job_id) sin tener que adivinar por timestamp. */
+  jobId: string;
 };
 
 export async function runAgent(
@@ -214,6 +224,40 @@ export async function runAgent(
   const knowledgeContext = await buildKnowledgeContext(userId, { agentId });
   if (knowledgeContext) {
     systemPrompt = injectIntoSystemPrompt(systemPrompt, knowledgeContext);
+  }
+
+  // 2b2. Content Agent: dos etapas del wizard, en código (no en el template guardado por
+  // agente) — mismo motivo por el que los bloques de tickets/calendario de abajo se
+  // inyectan acá y no viven en DEFAULT_PROMPTS: agent_prompts.system_prompt es una copia
+  // por agente hecha al crearlo, así que esto funciona igual para agentes creados antes
+  // o después de este cambio.
+  //
+  // Etapa 1 (libreto): platform-agnóstico, solo necesita el objetivo.
+  // Etapa 2 (salida): platform/format específicos, con el libreto aprobado como contexto
+  // si viene (content-outputs.ts siempre lo pasa; sin él el bloque queda igual que antes).
+  //
+  // Ninguna de las dos etapas pasa `userMessage` a runAgent (ver generateDraft/
+  // generateOutput) — importante porque el bloque de calendario más abajo (2f) solo
+  // chequea `if (userMessage)`, sin filtrar por `type`. Si algún día se le pasa un
+  // userMessage armado en código a un turno de content, ese gate hay que revisarlo.
+  if (type === "content" && vars.stage === "draft" && vars.objective) {
+    systemPrompt = injectIntoSystemPrompt(systemPrompt, buildDraftInstructions(vars.objective));
+  } else if (
+    type === "content" && vars.stage === "output" &&
+    vars.platform && isPlatform(vars.platform) && vars.format && isContentFormat(vars.format)
+  ) {
+    const draftContext: ApprovedDraftContext | undefined = vars.key_message
+      ? {
+          keyMessage: vars.key_message,
+          talkingPoints: vars.talking_points ?? "",
+          hashtags: vars.hashtags ?? "",
+          cta: vars.cta ?? "",
+        }
+      : undefined;
+    systemPrompt = injectIntoSystemPrompt(
+      systemPrompt,
+      buildContentFormatInstructions(vars.platform, vars.format, draftContext)
+    );
   }
 
   // 2c. Inyectar memoria de la conversación
@@ -468,6 +512,7 @@ export async function runAgent(
       ticketType,
       ticketRef,
       eventCreated,
+      jobId: job.id,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : "Error desconocido";
