@@ -63,3 +63,5 @@ arreglar `conversations` (solo tenía SELECT) y `messages` (no tenía **ningún*
 | 024 | `024_turn_jobs_queue.sql` | Cola `turn_jobs` para procesar turnos de agente fuera del request del webhook: `claim_turn_job()` (FOR UPDATE SKIP LOCKED + advisory lock transaccional por conversación) y `reap_stale_turn_jobs()` |
 | 025 | `025_content_drafts_and_outputs.sql` | Entregables reales del Content Agent en dos etapas: `content_drafts` (libreto platform-agnóstico, aprobable) → `content_outputs` (uno o más, por plataforma, con tracking de generación de video externo HeyGen/Kling) |
 | 026 | `026_content_videos_bucket.sql` | Bucket público `content-videos` para los videos generados, solo escribible por `service_role` |
+| 027 | `027_content_api_permissions.sql` | Permisos de API por tipo de agente: reescribe las claves de agentes de contenido de `send_message`/`read_conversations` a `generate_content`/`read_content`, que es lo que sirve `/api/v1/content` |
+| 028 | `028_conversations_metadata.sql` | Columna `metadata` en conversations: `/api/v1/agent` la insertaba desde siempre pero nunca existió, así que la API pública de chat fallaba con 500 en todo primer mensaje |

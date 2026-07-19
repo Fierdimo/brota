@@ -131,6 +131,50 @@ export function agentCan(type: AgentType, cap: AgentCapability): boolean {
   return (CAPABILITIES[type] ?? []).includes(cap);
 }
 
+/* ── Permisos de la API pública ──────────────────────────────────────────── */
+
+/**
+ * Qué puede hacer una clave de API, según el tipo de agente.
+ *
+ * Los dos permisos originales (`send_message` / `read_conversations`) asumen que
+ * todo agente conversa. Para uno de Contenido eso no significa nada: su trabajo
+ * es generar libretos y piezas, no responder mensajes. La UI ofrecía igual esos
+ * dos toggles y un `curl` que posteaba `{"message": "Hola"}`.
+ */
+export type ApiPermission =
+  | "send_message"
+  | "read_conversations"
+  | "generate_content"
+  | "read_content";
+
+export const API_PERMISSION_LABEL: Record<ApiPermission, { label: string; hint: string }> = {
+  send_message: { label: "Enviar mensajes", hint: "Mandarle un mensaje al agente y recibir su respuesta" },
+  read_conversations: { label: "Leer conversaciones", hint: "Consultar el historial de una conversación" },
+  generate_content: { label: "Generar contenido", hint: "Crear libretos y piezas para tus plataformas" },
+  read_content: { label: "Leer contenido", hint: "Listar los libretos y piezas ya generados" },
+};
+
+/**
+ * Se deriva de qué endpoint sirve a cada tipo, no de la capacidad "conversa":
+ *
+ * - `send_message` → POST /api/v1/agent, que corre `runAgent` y devuelve su
+ *   salida. Sirve para cualquier tipo salvo Contenido, donde una respuesta de
+ *   chat no es lo que se busca (para eso está `generate_content`).
+ * - `read_conversations` → GET /api/v1/agent, que lee historial persistido:
+ *   solo tiene sentido donde hay conversaciones.
+ * - `generate_content` / `read_content` → /api/v1/content.
+ */
+export function apiPermissionsFor(type: AgentType): ApiPermission[] {
+  const perms: ApiPermission[] = [];
+  if (agentCan(type, "contentPieces")) {
+    perms.push("generate_content", "read_content");
+  } else {
+    perms.push("send_message");
+    if (agentCan(type, "conversations")) perms.push("read_conversations");
+  }
+  return perms;
+}
+
 export const STATUS_META: Record<AgentStatus, { label: string; dot: string; badge: string }> = {
   active: { label: "Activo", dot: "dot-active", badge: "badge-success" },
   paused: { label: "Pausado", dot: "dot-paused", badge: "badge-warn" },

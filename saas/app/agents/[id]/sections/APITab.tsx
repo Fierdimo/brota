@@ -3,13 +3,38 @@
 import { useState, useEffect, useRef } from "react";
 import type { AgentType, AgentPrompt, KnowledgeDoc, Conversation, TestUsage } from "../types";
 import { INPUT_STYLE } from "../types";
+import { apiPermissionsFor, API_PERMISSION_LABEL } from "@/lib/agent-meta";
+
+const EXAMPLES: Record<"content" | "chat", (origin: string) => string> = {
+  content: (origin) =>
+    `curl -X POST ${origin}/api/v1/content \\
+  -H "Authorization: Bearer ag_xxx:secret_xxx" \\
+  -H "Content-Type: application/json" \\
+  -d '{"objective": "Anunciar el lanzamiento de nuestro plan anual"}'
+
+# listar lo ya generado
+curl "${origin}/api/v1/content?include=outputs" \\
+  -H "Authorization: Bearer ag_xxx:secret_xxx"`,
+  chat: (origin) =>
+    `curl -X POST ${origin}/api/v1/agent \\
+  -H "Authorization: Bearer ag_xxx:secret_xxx" \\
+  -H "Content-Type: application/json" \\
+  -d '{"message": "Hola"}'`,
+};
 
 export function APITab({ agentId, agentType }: { agentId: string; agentType: AgentType }) {
+  const availablePermissions = apiPermissionsFor(agentType);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const usageExample = EXAMPLES[agentType === "content" ? "content" : "chat"](origin);
+
   const [keys, setKeys] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
-  const [permissions, setPermissions] = useState<string[]>(["send_message"]);
+  // Arranca con el primer permiso aplicable al tipo, no con uno fijo de chat.
+  const [permissions, setPermissions] = useState<string[]>(
+    availablePermissions.length ? [availablePermissions[0]] : [],
+  );
   const [newKey, setNewKey] = useState<string | null>(null);
   const [newSecret, setNewSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState<"key" | "secret" | null>(null);
@@ -121,20 +146,24 @@ export function APITab({ agentId, agentType }: { agentId: string; agentType: Age
           onChange={(e) => setName(e.target.value)}
           style={{ width: "100%", padding: "8px 12px", background: "var(--surface-2)", border: "1px solid var(--line-strong)", borderRadius: 6, color: "var(--text)", fontSize: 13, marginBottom: 12 }}
         />
+        {/* Solo los permisos que este tipo de agente puede ejercer. Ofrecerle
+            "Enviar mensajes" a uno de Contenido era prometer algo que el
+            endpoint de chat no hace por él. */}
         <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>Permisos</div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
-          {["send_message", "read_conversations"].map((perm) => (
+          {availablePermissions.map((perm) => (
             <button
               key={perm}
               className={`btn btn-ghost ${permissions.includes(perm) ? "active" : ""}`}
               onClick={() => togglePermission(perm)}
+              title={API_PERMISSION_LABEL[perm].hint}
               style={{
                 fontSize: 12, padding: "6px 12px", borderRadius: 20,
                 background: permissions.includes(perm) ? "var(--brand)" : "transparent",
                 color: permissions.includes(perm) ? "#fff" : "var(--muted)",
               }}
             >
-              {perm === "send_message" ? "Enviar mensajes" : "Leer conversaciones"}
+              {API_PERMISSION_LABEL[perm].label}
             </button>
           ))}
         </div>
@@ -182,10 +211,7 @@ export function APITab({ agentId, agentType }: { agentId: string; agentType: Age
       <div style={{ marginTop: 24, padding: 16, background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line-strong)" }}>
         <h4 style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Ejemplo de uso</h4>
         <pre style={{ fontSize: 12, color: "var(--muted)", overflowX: "auto", whiteSpace: "pre-wrap" }}>
-{`curl -X POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/v1/agent \\
-  -H "Authorization: Bearer ag_xxx:secret_xxx" \\
-  -H "Content-Type: application/json" \\
-  -d '{"message": "Hola", "channel": "api"}'`}
+          {usageExample}
         </pre>
       </div>
     </div>

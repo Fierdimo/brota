@@ -1,67 +1,29 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { runAgent } from "@/lib/runtime";
-import { createClient } from "@/lib/supabase/server";
+import { authenticate } from "@/lib/api-keys";
 
-// Verify API key and return agent info
-async function verifyApiKey(apiKey: string, apiSecret: string) {
-  const { data: keyData } = await getAdmin()
-    .from("agent_api_keys")
-    .select("*")
-    .eq("api_key", apiKey)
-    .eq("api_secret", apiSecret)
-    .eq("active", true)
-    .single();
-
-  if (!keyData) return null;
-
-  // Check expiration
-  if (keyData.expires_at && new Date(keyData.expires_at) < new Date()) {
-    return null;
-  }
-
-  // Get agent
-  const { data: agent } = await getAdmin()
-    .from("agents")
-    .select("id, user_id, type, config, status")
-    .eq("id", keyData.agent_id)
-    .single();
-
-  if (!agent || agent.status !== "active") return null;
-
-  // Update last_used_at
-  await getAdmin()
-    .from("agent_api_keys")
-    .update({ last_used_at: new Date().toISOString() })
-    .eq("id", keyData.id);
-
-  return { key: keyData, agent };
+/**
+ * Un agente de Contenido no atiende por acá: su salida es un libreto con
+ * escenas, no una respuesta de chat. Dejarlo pasar devolvía algo que parecía
+ * funcionar pero no era lo que el integrador buscaba.
+ */
+function wrongSurface() {
+  return NextResponse.json(
+    { error: "Los agentes de contenido no usan este endpoint. Usá /api/v1/content" },
+    { status: 400 },
+  );
 }
 
 // POST: Send a message to an agent via API
 export async function POST(req: Request) {
   try {
-    // Authenticate via API key
-    const authHeader = req.headers.get("authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return NextResponse.json({ error: "Missing or invalid Authorization header" }, { status: 401 });
+    const authResult = await authenticate(req, "send_message");
+    if ("error" in authResult) {
+      return NextResponse.json({ error: authResult.error }, { status: authResult.status });
     }
-
-    const [apiKey, apiSecret] = authHeader.slice(7).split(":");
-    if (!apiKey || !apiSecret) {
-      return NextResponse.json({ error: "Invalid API key format. Use: Bearer api_key:api_secret" }, { status: 401 });
-    }
-
-    const auth = await verifyApiKey(apiKey, apiSecret);
-    if (!auth) {
-      return NextResponse.json({ error: "Invalid or expired API key" }, { status: 401 });
-    }
-
-    // Check permissions
-    const permissions = auth.key.permissions as string[];
-    if (!permissions.includes("send_message")) {
-      return NextResponse.json({ error: "API key doesn't have send_message permission" }, { status: 403 });
-    }
+    const auth = authResult.auth;
+    if (auth.agent.type === "content") return wrongSurface();
 
     // Parse request
     const body = await req.json();
@@ -152,26 +114,12 @@ export async function POST(req: Request) {
 // GET: Get conversation history
 export async function GET(req: Request) {
   try {
-    const authHeader = req.headers.get("authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return NextResponse.json({ error: "Missing or invalid Authorization header" }, { status: 401 });
+    const authResult = await authenticate(req, "read_conversations");
+    if ("error" in authResult) {
+      return NextResponse.json({ error: authResult.error }, { status: authResult.status });
     }
-
-    const [apiKey, apiSecret] = authHeader.slice(7).split(":");
-    if (!apiKey || !apiSecret) {
-      return NextResponse.json({ error: "Invalid API key format" }, { status: 401 });
-    }
-
-    const auth = await verifyApiKey(apiKey, apiSecret);
-    if (!auth) {
-      return NextResponse.json({ error: "Invalid or expired API key" }, { status: 401 });
-    }
-
-    // Check permissions
-    const permissions = auth.key.permissions as string[];
-    if (!permissions.includes("read_conversations")) {
-      return NextResponse.json({ error: "API key doesn't have read_conversations permission" }, { status: 403 });
-    }
+    const auth = authResult.auth;
+    if (auth.agent.type === "content") return wrongSurface();
 
     const { searchParams } = new URL(req.url);
     const conversationId = searchParams.get("conversation_id");

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
 import crypto from "crypto";
+import { apiPermissionsFor, type ApiPermission, type AgentType } from "@/lib/agent-meta";
 
 // Generate API key and secret
 function generateApiKey(): { apiKey: string; apiSecret: string } {
@@ -73,13 +74,33 @@ export async function POST(req: Request) {
   // Verify agent belongs to user
   const { data: agent } = await getAdmin()
     .from("agents")
-    .select("id")
+    .select("id, type")
     .eq("id", agent_id)
     .eq("user_id", user.id)
     .single();
 
   if (!agent) {
     return NextResponse.json({ error: "Agente no encontrado" }, { status: 404 });
+  }
+
+  // Los permisos se validan contra el tipo de agente: antes se guardaba
+  // cualquier string que mandara el cliente, así que una clave podía quedar con
+  // permisos que ningún endpoint reconoce (inservible) o con permisos de otra
+  // superficie. La UI ya solo ofrece los aplicables; esto lo hace cumplir.
+  const allowed = apiPermissionsFor(agent.type as AgentType);
+  const requested = permissions?.length ? permissions : allowed;
+  const invalid = requested.filter((p) => !allowed.includes(p as ApiPermission));
+
+  if (invalid.length > 0) {
+    return NextResponse.json(
+      {
+        error: `Permisos no válidos para un agente de tipo "${agent.type}": ${invalid.join(", ")}. Permitidos: ${allowed.join(", ")}`,
+      },
+      { status: 400 },
+    );
+  }
+  if (requested.length === 0) {
+    return NextResponse.json({ error: "La clave necesita al menos un permiso" }, { status: 400 });
   }
 
   const { apiKey, apiSecret } = generateApiKey();
@@ -92,7 +113,7 @@ export async function POST(req: Request) {
       name: name || "API Key",
       api_key: apiKey,
       api_secret: apiSecret,
-      permissions: permissions || ["send_message", "read_conversations"],
+      permissions: requested,
       rate_limit: rate_limit || 100,
     })
     .select("id, name, api_key, api_secret, permissions, rate_limit, created_at")
