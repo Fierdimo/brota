@@ -2,40 +2,43 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import {
+  Card, Button, ButtonLink, Badge, Banner, IconBox, Icon, PageHeader, PageSkeleton,
+} from "@/components/ui";
+import { AGENT_TYPES, agentMeta, type AgentType } from "@/lib/agent-meta";
 
-type AgentType = "leadgen" | "support" | "content" | "research" | "invoice";
-
-const AGENT_OPTIONS: Record<AgentType, { name: string; icon: string; description: string; features: string[] }> = {
-  leadgen: {
-    name: "LeadGen",
-    icon: "🎯",
-    description: "Captación automatizada de clientes potenciales",
-    features: ["Extracción de negocios de Google Maps", "Análisis de fit score con IA", "Detección de pain points", "Pipeline de ventas automático"],
-  },
-  support: {
-    name: "Soporte",
-    icon: "💬",
-    description: "Atención al cliente por WhatsApp y web",
-    features: ["Respuestas automáticas con IA", "Base de conocimiento personalizada", "Escalación a humano", "Horario de atención configurable"],
-  },
-  content: {
-    name: "Contenido",
-    icon: "📝",
-    description: "Generación y publicación de contenido para redes",
-    features: ["Generación de posts con IA", "Programación de publicaciones", "Multi-plataforma", "Calendario de contenido"],
-  },
-  research: {
-    name: "Research",
-    icon: "📊",
-    description: "Análisis de mercado y reportes competitivos",
-    features: ["Análisis de competencia", "Reportes de mercado", "Tendencias del sector", "Oportunidades de negocio"],
-  },
-  invoice: {
-    name: "Invoice & Pay",
-    icon: "💰",
-    description: "Facturación y cobros automatizados",
-    features: ["Generación de facturas", "Recordatorios de pago", "Conciliación bancaria", "Reportes financieros"],
-  },
+/** Lo que cada tipo sabe hacer. El nombre, icono y color salen de AGENT_META. */
+const AGENT_FEATURES: Record<AgentType, string[]> = {
+  leadgen: [
+    "Extracción de negocios de Google Maps",
+    "Análisis de fit score con IA",
+    "Detección de pain points",
+    "Pipeline de ventas automático",
+  ],
+  support: [
+    "Respuestas automáticas con IA",
+    "Base de conocimiento personalizada",
+    "Escalación a humano",
+    "Horario de atención configurable",
+  ],
+  content: [
+    "Generación de posts con IA",
+    "Programación de publicaciones",
+    "Multi-plataforma",
+    "Calendario de contenido",
+  ],
+  research: [
+    "Análisis de competencia",
+    "Reportes de mercado",
+    "Tendencias del sector",
+    "Oportunidades de negocio",
+  ],
+  invoice: [
+    "Generación de facturas",
+    "Recordatorios de pago",
+    "Conciliación bancaria",
+    "Reportes financieros",
+  ],
 };
 
 // Mapa agente → addon requerido (null = requiere plan base)
@@ -47,6 +50,13 @@ const AGENT_ADDON_MAP: Record<AgentType, string | null> = {
   invoice: "invoice",
 };
 
+const ADDON_NAMES: Record<string, string> = {
+  support: "Soporte",
+  content: "Contenido",
+  research: "Research",
+  invoice: "Invoice & Pay",
+};
+
 type Subscription = {
   id: string;
   type: string;
@@ -55,12 +65,14 @@ type Subscription = {
   current_period_end: string | null;
 };
 
+const STEPS = ["Tipo", "Nombre", "Confirmar"] as const;
+
 export default function NewAgentPage() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selectedType, setSelectedType] = useState<AgentType | "">("");
   const [name, setName] = useState("");
-  const [config, setConfig] = useState<Record<string, unknown>>({});
+  const [config] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
@@ -85,7 +97,7 @@ export default function NewAgentPage() {
         s.status === "trialing" ||
         (isDev && s.status === "past_due") ||
         (s.status === "past_due" &&
-          s.current_period_end &&
+          !!s.current_period_end &&
           new Date(s.current_period_end) > new Date());
       if (!isActive) return false;
       if (requiredAddon === null && s.type === "base") return true;
@@ -97,34 +109,22 @@ export default function NewAgentPage() {
   function getMissingPlanLabel(type: AgentType): string {
     const requiredAddon = AGENT_ADDON_MAP[type];
     if (requiredAddon === null) return "Requiere plan base (Starter, Growth o Enterprise)";
-    const addonNames: Record<string, string> = {
-      support: "Soporte",
-      content: "Contenido",
-      research: "Research",
-      invoice: "Invoice & Pay",
-    };
-    return `Requiere addon: ${addonNames[requiredAddon]}`;
+    return `Requiere el agente ${ADDON_NAMES[requiredAddon]}`;
   }
 
   async function handleCreate() {
     if (!selectedType || !name) {
-      setError("Selecciona un tipo y escribe un nombre");
+      setError("Elegí un tipo y escribí un nombre");
       return;
     }
-
     setLoading(true);
     setError("");
 
     const res = await fetch("/api/agents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: selectedType,
-        name,
-        config,
-      }),
+      body: JSON.stringify({ type: selectedType, name, config }),
     });
-
     const data = await res.json();
 
     if (!res.ok) {
@@ -132,95 +132,87 @@ export default function NewAgentPage() {
       setLoading(false);
       return;
     }
-
     router.push(`/agents/${data.agent.id}`);
   }
 
-  if (loadingSubs) {
-    return <div className="wrap" style={{ maxWidth: 600, margin: "0 auto" }}><p className="muted">Cargando...</p></div>;
-  }
+  if (loadingSubs) return <PageSkeleton />;
+
+  const selectedMeta = selectedType ? agentMeta(selectedType) : null;
 
   return (
-    <div className="wrap" style={{ maxWidth: 600, margin: "0 auto" }}>
-      <h1 style={{ marginBottom: 24 }}>Crear nuevo agente</h1>
+    <div className="wrap wrap-narrow stack-lg">
+      <PageHeader
+        title="Crear nuevo agente"
+        subtitle="Tres pasos: elegís el tipo, le ponés nombre y lo confirmás."
+        breadcrumb={[{ label: "Mis agentes", href: "/agents" }]}
+      />
 
-      {/* Warning sin suscripción */}
+      {/* Pasos con etiqueta. Tres barras sin texto no dicen en cuál estás
+          ni cuánto falta; con nombre, el progreso se lee de un vistazo. */}
+      <ol className="steps">
+        {STEPS.map((label, i) => {
+          const n = (i + 1) as 1 | 2 | 3;
+          const state = step === n ? "is-current" : step > n ? "is-done" : "";
+          return (
+            <li key={label} className={`step ${state}`}>
+              <span className="step-marker">
+                {step > n ? <Icon name="check" size={12} strokeWidth={2.6} /> : n}
+              </span>
+              <span className="step-label">{label}</span>
+            </li>
+          );
+        })}
+      </ol>
+
       {!hasAccessToType("leadgen") && (
-        <div style={{
-          padding: "12px 16px", marginBottom: 20, borderRadius: 8,
-          background: "#e8f1fa", border: "1px solid #bcd9f0",
-        }}>
-          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-            <strong style={{ color: "var(--cold)" }}>Sin suscripción activa.</strong>{" "}
-            Algunos tipos de agente requieren un plan o addon específico.
-          </div>
-          <a href="/planes" style={{ color: "var(--cold)", textDecoration: "none", fontWeight: 600, fontSize: 13 }}>
-            Ver planes →
-          </a>
-        </div>
+        <Banner
+          tone="info"
+          title="Sin suscripción activa"
+          action={<ButtonLink href="/planes" size="sm" variant="ghost">Ver planes</ButtonLink>}
+        >
+          Algunos tipos de agente requieren un plan base o un agente independiente.
+        </Banner>
       )}
 
-      {/* Progress */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 32 }}>
-        {[1, 2, 3].map((s) => (
-          <div
-            key={s}
-            style={{
-              flex: 1,
-              height: 4,
-              borderRadius: 2,
-              background: step >= s ? "var(--brand)" : "var(--surface-3)",
-            }}
-          />
-        ))}
-      </div>
-
-      {/* Step 1: Seleccionar tipo */}
+      {/* ── Paso 1: tipo ────────────────────────────────────────────────── */}
       {step === 1 && (
-        <div>
-          <h2 style={{ marginBottom: 16, fontSize: 18 }}>¿Qué tipo de agente necesitas?</h2>
-          <div style={{ display: "grid", gap: 12 }}>
-            {(Object.keys(AGENT_OPTIONS) as AgentType[]).map((type) => {
-              const opt = AGENT_OPTIONS[type];
+        <div className="stack">
+          <h2>¿Qué tipo de agente necesitás?</h2>
+
+          <div className="stack">
+            {AGENT_TYPES.map((type) => {
+              const meta = agentMeta(type);
               const isSelected = selectedType === type;
               const hasAccess = hasAccessToType(type);
+
               return (
                 <button
                   key={type}
                   onClick={() => hasAccess && setSelectedType(type)}
                   disabled={!hasAccess}
-                  style={{
-                    display: "flex",
-                    gap: 16,
-                    alignItems: "flex-start",
-                    padding: 16,
-                    background: isSelected ? "var(--brand-tint)" : "var(--card)",
-                    border: `2px solid ${isSelected ? "var(--brand)" : "var(--line)"}`,
-                    borderRadius: 8,
-                    cursor: hasAccess ? "pointer" : "not-allowed",
-                    textAlign: "left",
-                    width: "100%",
-                    fontFamily: "inherit",
-                    color: "var(--text)",
-                    opacity: hasAccess ? 1 : 0.5,
-                  }}
+                  aria-pressed={isSelected}
+                  className={`choice ${isSelected ? "is-selected" : ""}`}
                 >
-                  <span style={{ fontSize: 32 }}>{opt.icon}</span>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 600, fontSize: 16 }}>{opt.name}</div>
-                    <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{opt.description}</div>
-                    <ul style={{ margin: "8px 0 0 0", padding: "0 0 0 16px", fontSize: 12, color: "var(--muted)" }}>
-                      {opt.features.map((f) => (
-                        <li key={f}>{f}</li>
+                  <IconBox name={meta.icon} accent={meta.accent} tint={meta.tint} size="lg" />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="cluster-between">
+                      <span className="strong" style={{ fontSize: "var(--fs-md)" }}>{meta.name}</span>
+                      {isSelected && <Icon name="checkCircle" size={17} style={{ color: "var(--brand)" }} />}
+                    </div>
+                    <div className="text-sm muted">{meta.description}</div>
+
+                    <ul className="feature-list">
+                      {AGENT_FEATURES[type].map((f) => (
+                        <li key={f}>
+                          <Icon name="check" size={12} strokeWidth={2.4} />
+                          {f}
+                        </li>
                       ))}
                     </ul>
+
                     {!hasAccess && (
-                      <div style={{
-                        marginTop: 8, padding: "4px 8px", borderRadius: 4,
-                        background: "#fbf0dd", color: "var(--warm)", fontSize: 11,
-                        display: "inline-block",
-                      }}>
-                        🔒 {getMissingPlanLabel(type)}
+                      <div style={{ marginTop: "var(--sp-3)" }}>
+                        <Badge tone="warn" icon="alert">{getMissingPlanLabel(type)}</Badge>
                       </div>
                     )}
                   </div>
@@ -228,81 +220,84 @@ export default function NewAgentPage() {
               );
             })}
           </div>
-          <button
-            className="btn"
+
+          <Button
+            block
+            iconRight="arrowRight"
             onClick={() => selectedType && setStep(2)}
             disabled={!selectedType}
-            style={{ marginTop: 20, width: "100%" }}
           >
             Continuar
-          </button>
+          </Button>
         </div>
       )}
 
-      {/* Step 2: Nombre */}
+      {/* ── Paso 2: nombre ──────────────────────────────────────────────── */}
       {step === 2 && (
-        <div>
-          <h2 style={{ marginBottom: 16, fontSize: 18 }}>¿Cómo se llamará tu agente?</h2>
-          <p className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
-            Ejemplo: &quot;Mi LeadGen&quot;, &quot;Soporte Restaurante&quot;, &quot;Blog Posts&quot;
-          </p>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Nombre del agente"
-            style={{
-              width: "100%",
-              padding: "12px 16px",
-              background: "var(--card)",
-              border: "1px solid var(--line-strong)",
-              borderRadius: 8,
-              color: "var(--text)",
-              fontSize: 16,
-              fontFamily: "inherit",
-              boxSizing: "border-box",
-            }}
-          />
-          <div style={{ display: "flex", gap: 12, marginTop: 20 }}>
-            <button className="btn btn-ghost" onClick={() => setStep(1)} style={{ flex: 1 }}>
-              ← Atrás
-            </button>
-            <button className="btn" onClick={() => name && setStep(3)} disabled={!name} style={{ flex: 1 }}>
-              Continuar
-            </button>
+        <Card className="stack">
+          <div>
+            <h2>¿Cómo se va a llamar?</h2>
+            <p className="muted text-sm" style={{ marginTop: 2 }}>
+              Un nombre que reconozcas después, cuando tengas varios.
+            </p>
           </div>
-        </div>
+
+          <div className="field">
+            <label htmlFor="agent-name">Nombre del agente</label>
+            <input
+              id="agent-name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={selectedMeta ? `Ej: ${selectedMeta.name} de mi negocio` : "Nombre del agente"}
+              autoFocus
+              onKeyDown={(e) => { if (e.key === "Enter" && name) setStep(3); }}
+            />
+            <div className="field-hint">
+              Ejemplos: «Soporte Restaurante», «LeadGen Contadores», «Blog semanal».
+            </div>
+          </div>
+
+          <div className="cluster" style={{ flexWrap: "nowrap" }}>
+            <Button variant="ghost" block icon="chevronRight" onClick={() => setStep(1)}
+              className="btn-back">
+              Atrás
+            </Button>
+            <Button block iconRight="arrowRight" onClick={() => name && setStep(3)} disabled={!name}>
+              Continuar
+            </Button>
+          </div>
+        </Card>
       )}
 
-      {/* Step 3: Confirmar */}
-      {step === 3 && (
-        <div>
-          <h2 style={{ marginBottom: 16, fontSize: 18 }}>Confirmar creación</h2>
-          <div className="card" style={{ padding: 20, marginBottom: 16 }}>
-            <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 12 }}>
-              <span style={{ fontSize: 32 }}>{AGENT_OPTIONS[selectedType as AgentType]?.icon}</span>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 16 }}>{name}</div>
-                <div className="muted" style={{ fontSize: 13 }}>
-                  {AGENT_OPTIONS[selectedType as AgentType]?.name}
-                </div>
-              </div>
-            </div>
-          </div>
+      {/* ── Paso 3: confirmar ───────────────────────────────────────────── */}
+      {step === 3 && selectedMeta && (
+        <div className="stack">
+          <h2>Confirmar creación</h2>
 
-          {error && (
-            <div style={{ padding: 12, background: "#fbeae8", borderRadius: 8, marginBottom: 16, fontSize: 13 }}>
-              {error}
+          <Card accent={selectedMeta.accent} className="cluster" style={{ gap: "var(--sp-4)", flexWrap: "nowrap" }}>
+            <IconBox name={selectedMeta.icon} accent={selectedMeta.accent} tint={selectedMeta.tint} size="lg" />
+            <div style={{ minWidth: 0 }}>
+              <div className="strong" style={{ fontSize: "var(--fs-md)" }}>{name}</div>
+              <div className="text-sm muted">{selectedMeta.name}</div>
             </div>
-          )}
+          </Card>
 
-          <div style={{ display: "flex", gap: 12 }}>
-            <button className="btn btn-ghost" onClick={() => setStep(2)} style={{ flex: 1 }}>
-              ← Atrás
-            </button>
-            <button className="btn" onClick={handleCreate} disabled={loading} style={{ flex: 1 }}>
-              {loading ? "Creando..." : "Crear agente"}
-            </button>
+          <p className="text-sm muted">
+            Se va a crear inactivo. Vas a poder ajustar su prompt, documentos y canales
+            antes de activarlo.
+          </p>
+
+          {error && <Banner tone="danger" title={error} />}
+
+          <div className="cluster" style={{ flexWrap: "nowrap" }}>
+            <Button variant="ghost" block icon="chevronRight" onClick={() => setStep(2)}
+              className="btn-back">
+              Atrás
+            </Button>
+            <Button block icon="plus" onClick={handleCreate} loading={loading}>
+              Crear agente
+            </Button>
           </div>
         </div>
       )}

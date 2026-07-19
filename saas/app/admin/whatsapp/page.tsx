@@ -123,7 +123,7 @@ export default function AdminWhatsAppPage() {
                     Solicitado: {new Date(req.created_at).toLocaleDateString("es")}
                   </div>
                   {req.phone_number && (
-                    <div style={{ fontSize: 12, color: "#22c55e", marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: "var(--success)", marginTop: 4 }}>
                       Teléfono: {req.phone_number}
                     </div>
                   )}
@@ -162,7 +162,7 @@ export default function AdminWhatsAppPage() {
                         disabled={updating === req.id || !approvePhone}
                         style={{
                           flex: 1, padding: "8px 12px", borderRadius: 6, fontSize: 12, fontWeight: 600,
-                          background: "#22c55e", color: "#000", border: "none", cursor: "pointer",
+                          background: "var(--success)", color: "#000", border: "none", cursor: "pointer",
                         }}
                       >
                         {updating === req.id ? "..." : "Aprobar y Activar"}
@@ -172,7 +172,7 @@ export default function AdminWhatsAppPage() {
                         disabled={updating === req.id}
                         style={{
                           padding: "8px 12px", borderRadius: 6, fontSize: 12, fontWeight: 600,
-                          background: "#ef444420", color: "#ef4444", border: "1px solid #ef444440",
+                          background: "var(--danger-tint)", color: "var(--danger)", border: "1px solid var(--danger-line)",
                           cursor: "pointer",
                         }}
                       >
@@ -189,8 +189,8 @@ export default function AdminWhatsAppPage() {
                       borderRadius: 6,
                       fontSize: 12,
                       fontWeight: 600,
-                      background: req.status === "active" ? "#22c55e20" : req.status === "approved" ? "#3b82f620" : "#ef444420",
-                      color: req.status === "active" ? "#22c55e" : req.status === "approved" ? "#3b82f6" : "#ef4444",
+                      background: req.status === "active" ? "var(--success-tint)" : req.status === "approved" ? "var(--info-tint)" : "var(--danger-tint)",
+                      color: req.status === "active" ? "var(--success)" : req.status === "approved" ? "var(--info)" : "var(--danger)",
                     }}
                   >
                     {req.status === "active" ? "Activa" : req.status === "approved" ? "Aprobada" : "Rechazada"}

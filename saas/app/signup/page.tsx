@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { PLAN_INFO, ADDON_INFO, isPlan, isAddon } from "@/lib/plans";
+import Link from "next/link";
 
 export default function SignupPage() {
   return (
@@ -142,19 +143,19 @@ function SignupForm() {
 
         {status === "error" && (
           <div style={{ marginTop: 12 }}>
-            <p style={{ color: "#ef4444", fontSize: 13 }}>❌ {msg}</p>
+            <p style={{ color: "var(--danger)", fontSize: 13 }}>{msg}</p>
             {msg.includes("Ya existe") && (
-              <a href="/login" style={{ color: "var(--brand)", fontSize: 13 }}>
-                Ir a iniciar sesión →
-              </a>
+              <Link href="/login" style={{ color: "var(--brand)", fontSize: 13 }}>
+                Ir a iniciar sesión
+              </Link>
             )}
           </div>
         )}
 
         <p style={{ marginTop: 16, textAlign: "center", fontSize: 14 }}>
-          <a href="/login" style={{ color: "var(--brand)" }}>
+          <Link href="/login" style={{ color: "var(--brand)" }}>
             ¿Ya tenés cuenta? Iniciá sesión
-          </a>
+          </Link>
         </p>
       </div>
     </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -140,24 +141,24 @@ export default function PlanesPage() {
                 className="badge"
                 style={{
                   background:
-                    activeBase.status === "past_due" ? "#fbf0dd" : "#22c55e20",
+                    activeBase.status === "past_due" ? "var(--warn-tint)" : "var(--success-tint)",
                   color:
-                    activeBase.status === "past_due" ? "var(--warm)" : "#22c55e",
+                    activeBase.status === "past_due" ? "var(--warn)" : "var(--success)",
                 }}
               >
-                {activeBase.status === "past_due" ? "⚠️ Pago pendiente" : "✓ Activo"}
+                {activeBase.status === "past_due" ? "Pago pendiente" : "Activo"}
               </span>
               <span style={{ fontWeight: 600 }}>
                 {PLAN_INFO[activeBase.plan as PlanKey]?.name || activeBase.plan}
               </span>
               {activeBase.cancel_at_period_end && (
-                <span className="badge" style={{ background: "#eab30820", color: "#eab308" }}>
+                <span className="badge" style={{ background: "var(--warn-tint)", color: "var(--warn)" }}>
                   Se cancela el{" "}
                   {new Date(activeBase.current_period_end!).toLocaleDateString("es")}
                 </span>
               )}
               {activeBase.status === "past_due" && activeBase.current_period_end && (
-                <span className="badge" style={{ background: "#fbf0dd", color: "var(--warm)" }}>
+                <span className="badge" style={{ background: "var(--warn-tint)", color: "var(--warn)" }}>
                   Acceso hasta{" "}
                   {new Date(activeBase.current_period_end).toLocaleDateString("es", {
                     day: "numeric",
@@ -168,8 +169,8 @@ export default function PlanesPage() {
             </div>
           ) : (
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span className="badge" style={{ background: "#22c55e20", color: "#22c55e" }}>
-                ✓ Activo
+              <span className="badge" style={{ background: "var(--success-tint)", color: "var(--success)" }}>
+                Activo
               </span>
               <span style={{ fontWeight: 600 }}>Solo agentes independientes</span>
             </div>
@@ -187,12 +188,12 @@ export default function PlanesPage() {
                     <span>{ADDON_INFO[a.plan as AddonKey]?.icon}</span>
                     <span>{ADDON_INFO[a.plan as AddonKey]?.name || a.plan}</span>
                     {a.cancel_at_period_end ? (
-                      <span style={{ color: "#eab308", fontSize: 11 }}>(cancelando)</span>
+                      <span style={{ color: "var(--warn)", fontSize: 11 }}>(cancelando)</span>
                     ) : (
                       <button
                         onClick={() => handleCancel(a.id)}
                         disabled={busy === a.id}
-                        style={{ background: "none", border: "none", color: "#ef4444", cursor: "pointer", fontSize: 11 }}
+                        style={{ background: "none", border: "none", color: "var(--danger)", cursor: "pointer", fontSize: 11 }}
                       >
                         ✕
                       </button>
@@ -216,7 +217,7 @@ export default function PlanesPage() {
                   return (
                     <div>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                        <span style={{ fontSize: 12 }}>🎯 LeadGen (plan base)</span>
+                        <span style={{ fontSize: 12 }}>LeadGen (plan base)</span>
                         <span style={{ fontSize: 12, color: "var(--muted)" }}>
                           {activeBase.credits_used.toLocaleString()} / {activeBase.credits_limit.toLocaleString()}
                         </span>
@@ -225,7 +226,7 @@ export default function PlanesPage() {
                         <div style={{
                           height: "100%",
                           width: `${Math.min(pct, 100)}%`,
-                          background: pct > 80 ? "#ef4444" : "var(--brand)",
+                          background: pct > 80 ? "var(--danger)" : "var(--brand)",
                           borderRadius: 3,
                         }} />
                       </div>
@@ -251,7 +252,7 @@ export default function PlanesPage() {
                         <div style={{
                           height: "100%",
                           width: `${Math.min(pct, 100)}%`,
-                          background: pct > 80 ? "#ef4444" : "var(--brand)",
+                          background: pct > 80 ? "var(--danger)" : "var(--brand)",
                           borderRadius: 3,
                         }} />
                       </div>
@@ -278,7 +279,7 @@ export default function PlanesPage() {
                         <div style={{
                           height: "100%",
                           width: `${Math.min(pct, 100)}%`,
-                          background: pct > 80 ? "#ef4444" : "var(--brand)",
+                          background: pct > 80 ? "var(--danger)" : "var(--brand)",
                           borderRadius: 3,
                         }} />
                       </div>
@@ -325,8 +326,8 @@ export default function PlanesPage() {
             >
               <div style={{ minHeight: 24, marginBottom: 4 }}>
                 {isFeatured && <span className="badge" style={{ background: "var(--brand)", color: "#fff" }}>Más elegido</span>}
-                {isCurrent && <span className="badge" style={{ background: "#22c55e20", color: "#22c55e" }}>Tu plan</span>}
-                {isCancelling && <span className="badge" style={{ background: "#eab30820", color: "#eab308" }}>Cancelando</span>}
+                {isCurrent && <span className="badge" style={{ background: "var(--success-tint)", color: "var(--success)" }}>Tu plan</span>}
+                {isCancelling && <span className="badge" style={{ background: "var(--warn-tint)", color: "var(--warn)" }}>Cancelando</span>}
               </div>
               <h3 style={{ margin: "4px 0 2px", color: isFeatured ? "#fff" : "var(--text)" }}>{p.name}</h3>
               <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-0.02em", color: isFeatured ? "#fff" : "var(--text)" }}>
@@ -346,20 +347,20 @@ export default function PlanesPage() {
 
               {isCurrent ? (
                 <div style={{ display: "flex", gap: 8 }}>
-                  <div style={{ flex: 1, textAlign: "center", padding: 8, background: "#22c55e20", borderRadius: 6, color: "#22c55e", fontSize: 13 }}>
-                    ✓ Activo
+                  <div style={{ flex: 1, textAlign: "center", padding: 8, background: "var(--success-tint)", borderRadius: 6, color: "var(--success)", fontSize: 13 }}>
+                    Activo
                   </div>
                   <button
                     className="btn btn-ghost"
                     onClick={() => activeBase && handleCancel(activeBase.id)}
                     disabled={busy === activeBase?.id}
-                    style={{ fontSize: 13, color: "#ef4444" }}
+                    style={{ fontSize: 13, color: "var(--danger)" }}
                   >
                     Cancelar
                   </button>
                 </div>
               ) : isCancelling ? (
-                <div style={{ textAlign: "center", padding: 8, fontSize: 13, color: "#eab308" }}>
+                <div style={{ textAlign: "center", padding: 8, fontSize: 13, color: "var(--warn)" }}>
                   Se cancela el {activeBase?.current_period_end ? new Date(activeBase.current_period_end).toLocaleDateString("es") : ""}
                 </div>
               ) : (
@@ -422,32 +423,32 @@ export default function PlanesPage() {
               <div style={{ marginTop: 16 }}>
                 {isCurrent ? (
                   <div style={{ display: "flex", gap: 8 }}>
-                    <div style={{ flex: 1, textAlign: "center", padding: 8, background: "#22c55e20", borderRadius: 6, color: "#22c55e", fontSize: 13 }}>
-                      ✓ Activo
+                    <div style={{ flex: 1, textAlign: "center", padding: 8, background: "var(--success-tint)", borderRadius: 6, color: "var(--success)", fontSize: 13 }}>
+                      Activo
                     </div>
                     <button
                       className="btn btn-ghost"
                       onClick={() => sub && handleCancel(sub.id)}
                       disabled={busy === sub?.id}
-                      style={{ fontSize: 13, color: "#ef4444" }}
+                      style={{ fontSize: 13, color: "var(--danger)" }}
                     >
                       Cancelar
                     </button>
                   </div>
                 ) : isCancelling ? (
-                  <div style={{ textAlign: "center", padding: 8, fontSize: 13, color: "#eab308" }}>
+                  <div style={{ textAlign: "center", padding: 8, fontSize: 13, color: "var(--warn)" }}>
                     Se cancela el {sub ? new Date(sub.current_period_end!).toLocaleDateString("es") : ""}
                   </div>
                 ) : sub && sub.status === "past_due" ? (
                   <div style={{ display: "flex", gap: 8 }}>
-                    <div style={{ flex: 1, textAlign: "center", padding: 8, background: "#fbf0dd", borderRadius: 6, color: "var(--warm)", fontSize: 13 }}>
-                      ⚠️ Pago pendiente
+                    <div style={{ flex: 1, textAlign: "center", padding: 8, background: "var(--warn-tint)", borderRadius: 6, color: "var(--warn)", fontSize: 13 }}>
+                      Pago pendiente
                     </div>
                     <button
                       className="btn btn-ghost"
                       onClick={() => sub && handleCancel(sub.id)}
                       disabled={busy === sub?.id}
-                      style={{ fontSize: 13, color: "#ef4444" }}
+                      style={{ fontSize: 13, color: "var(--danger)" }}
                     >
                       Cancelar
                     </button>
@@ -469,17 +470,17 @@ export default function PlanesPage() {
       </div>
 
       {error && (
-        <div style={{ marginTop: 16, padding: 12, background: "#fbeae8", borderRadius: 8, fontSize: 13 }}>
-          ❌ {error}
+        <div style={{ marginTop: 16, padding: 12, background: "var(--danger-tint)", borderRadius: 8, fontSize: 13 }}>
+          {error}
         </div>
       )}
 
       {/* Login prompt para no logueados */}
       {!user && !loading && (
         <div style={{ textAlign: "center", marginTop: 24 }}>
-          <a href="/login" style={{ color: "var(--brand)", fontSize: 14 }}>
+          <Link href="/login" style={{ color: "var(--brand)", fontSize: 14 }}>
             ¿Ya tenés cuenta? Iniciá sesión
-          </a>
+          </Link>
         </div>
       )}
     </div>

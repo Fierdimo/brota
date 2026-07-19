@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
+import Link from "next/link";
 
 type Area = {
   id: string;
@@ -60,7 +61,7 @@ export default function SettingsPage() {
     });
     const data = await res.json();
     if (res.ok) {
-      setMsg("Área guardada ✅");
+      setMsg("Área guardada");
       setEditing(null);
       const r2 = await fetch("/api/area");
       const d2 = await r2.json();
@@ -81,7 +82,7 @@ export default function SettingsPage() {
     });
     const data = await res.json();
     if (res.ok) {
-      setMsg("Estrategia generada ✅");
+      setMsg("Estrategia generada");
       const r2 = await fetch("/api/area");
       const d2 = await r2.json();
       setAreas(d2.areas || []);
@@ -100,7 +101,7 @@ export default function SettingsPage() {
     });
     const data = await res.json();
     if (res.ok) {
-      setMsg(`${data.total_effective} leads efectivos guardados y entregados ✅`);
+      setMsg(`${data.total_effective} leads efectivos guardados y entregados`);
     } else {
       setMsg("Error: " + (data.error || "desconocido"));
     }
@@ -288,29 +289,29 @@ export default function SettingsPage() {
 
           {area.webhook_active && area.webhook_url && (
             <div style={{ marginTop: 8, fontSize: 13 }}>
-              🔗 Webhook: <span className="muted">{area.webhook_url}</span>
+              Webhook: <span className="muted">{area.webhook_url}</span>
             </div>
           )}
           {area.whatsapp_active && (
             <div style={{ marginTop: 4, fontSize: 13 }}>
-              📱 WhatsApp activo
+              WhatsApp activo
             </div>
           )}
           {area.telegram_active && (
             <div style={{ marginTop: 4, fontSize: 13 }}>
-              ✈️ Telegram activo{area.telegram_chat_id && ` → ${area.telegram_chat_id}`}
+              Telegram activo{area.telegram_chat_id && ` → ${area.telegram_chat_id}`}
             </div>
           )}
         </div>
       ))}
 
       <div style={{ marginTop: 24, display: "flex", gap: 12, justifyContent: "center" }}>
-        <a href="/settings/knowledge" className="btn btn-ghost" style={{ textDecoration: "none" }}>
-          📄 Subir documentos
-        </a>
-        <a href="/leads" className="btn" style={{ textDecoration: "none" }}>
-          Ver pipeline de leads →
-        </a>
+        <Link href="/settings/knowledge" className="btn btn-ghost" style={{ textDecoration: "none" }}>
+          Subir documentos
+        </Link>
+        <Link href="/leads" className="btn" style={{ textDecoration: "none" }}>
+          Ver pipeline de leads
+        </Link>
       </div>
     </div>
   );

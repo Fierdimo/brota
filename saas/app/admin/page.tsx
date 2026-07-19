@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 
 type Stats = {
   totalUsers: number;
@@ -47,10 +48,10 @@ export default function AdminDashboardPage() {
   if (loading) return <p className="muted">Cargando estadísticas...</p>;
 
   const cards = [
-    { label: "Usuarios totales", value: stats?.totalUsers || 0, icon: "👥", color: "#3b82f6" },
-    { label: "Suscripciones activas", value: stats?.activeSubscriptions || 0, icon: "💳", color: "#22c55e" },
-    { label: "Solicitudes WhatsApp pendientes", value: stats?.pendingWhatsAppRequests || 0, icon: "📱", color: "#f59e0b", link: "/admin/whatsapp" },
-    { label: "Agentes totales", value: stats?.totalAgents || 0, icon: "🤖", color: "#a855f7" },
+    { label: "Usuarios totales", value: stats?.totalUsers || 0, color: "var(--info)" },
+    { label: "Suscripciones activas", value: stats?.activeSubscriptions || 0, color: "var(--success)" },
+    { label: "Solicitudes WhatsApp pendientes", value: stats?.pendingWhatsAppRequests || 0, color: "var(--warn)", link: "/admin/whatsapp" },
+    { label: "Agentes totales", value: stats?.totalAgents || 0, color: "var(--agent-content)" },
   ];
 
   return (
@@ -81,7 +82,6 @@ export default function AdminDashboardPage() {
                   {card.value.toLocaleString()}
                 </div>
               </div>
-              <span style={{ fontSize: 24 }}>{card.icon}</span>
             </div>
           </a>
         ))}
@@ -91,20 +91,20 @@ export default function AdminDashboardPage() {
       <div style={{ marginTop: 32 }}>
         <h2 style={{ fontSize: 16, marginBottom: 12 }}>Acciones rápidas</h2>
         <div style={{ display: "flex", gap: 12 }}>
-          <a
+          <Link
             href="/admin/whatsapp"
             className="btn"
             style={{ textDecoration: "none" }}
           >
-            📱 Revisar solicitudes WhatsApp
-          </a>
-          <a
+            Revisar solicitudes WhatsApp
+          </Link>
+          <Link
             href="/admin/users"
             className="btn btn-ghost"
             style={{ textDecoration: "none" }}
           >
-            👥 Gestionar usuarios
-          </a>
+            Gestionar usuarios
+          </Link>
         </div>
       </div>
     </div>

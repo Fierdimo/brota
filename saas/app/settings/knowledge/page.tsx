@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 
 type KnowledgeDoc = {
   id: string;
@@ -55,11 +56,13 @@ export default function KnowledgePage() {
     if (selectedDoc?.id === id) setSelectedDoc(null);
   }
 
-  const STATUS_ICON: Record<string, string> = {
-    pending: "⏳",
-    processing: "🔄",
-    done: "✅",
-    error: "❌",
+  // Estado del OCR como texto con tono, no como emoji: "✅" no dice si el
+  // documento quedó listo o si el proceso todavía sigue.
+  const STATUS_LABEL: Record<string, { text: string; color: string }> = {
+    pending: { text: "En cola", color: "var(--muted)" },
+    processing: { text: "Procesando", color: "var(--info)" },
+    done: { text: "Listo", color: "var(--success)" },
+    error: { text: "Error", color: "var(--danger)" },
   };
 
   const formatSize = (bytes: number | null) => {
@@ -73,9 +76,9 @@ export default function KnowledgePage() {
     <div className="wrap">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
         <h1>Corpus de conocimiento</h1>
-        <a href="/settings" className="btn btn-ghost" style={{ textDecoration: "none" }}>
-          ← Área de negocio
-        </a>
+        <Link href="/settings" className="btn btn-ghost" style={{ textDecoration: "none" }}>
+          Área de negocio
+        </Link>
       </div>
 
       <p className="muted" style={{ marginBottom: 20 }}>
@@ -134,7 +137,12 @@ export default function KnowledgePage() {
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
-                <span style={{ marginRight: 8 }}>{STATUS_ICON[doc.ocr_status] || "📄"}</span>
+                <span className="badge" style={{
+                  marginRight: 8,
+                  color: STATUS_LABEL[doc.ocr_status]?.color ?? "var(--muted)",
+                }}>
+                  {STATUS_LABEL[doc.ocr_status]?.text ?? "Documento"}
+                </span>
                 <b>{doc.filename}</b>
                 <span className="muted" style={{ fontSize: 13, marginLeft: 8 }}>
                   {doc.file_type} {doc.file_size ? `· ${formatSize(doc.file_size)}` : ""}
@@ -146,14 +154,14 @@ export default function KnowledgePage() {
               <button
                 className="btn btn-ghost"
                 onClick={(e) => { e.stopPropagation(); removeDoc(doc.id); }}
-                style={{ padding: "4px 10px", fontSize: 12, color: "var(--hot)" }}
+                style={{ padding: "4px 10px", fontSize: 12, color: "var(--danger)" }}
               >
                 Eliminar
               </button>
             </div>
 
             {doc.ocr_status === "error" && (
-              <div style={{ marginTop: 8, fontSize: 13, color: "var(--hot)" }}>
+              <div style={{ marginTop: 8, fontSize: 13, color: "var(--danger)" }}>
                 Error en OCR. El archivo puede estar corrupto o ser muy complejo.
               </div>
             )}

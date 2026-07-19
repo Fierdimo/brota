@@ -1,6 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import {
+  Card, CardBody, Button, Badge, EmptyState, Icon, PageHeader, Segmented, Skeleton,
+} from "@/components/ui";
+import { timeAgo } from "@/lib/agent-meta";
 
 type SupportTicket = {
   id: string;
@@ -19,34 +23,41 @@ type SupportTicket = {
   closed_at: string | null;
 };
 
-const TYPE_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  complaint: { label: "Queja", color: "#ef4444", bg: "#ef444420" },
-  technical_support: { label: "Soporte técnico", color: "#8b5cf6", bg: "#8b5cf620" },
-  information: { label: "Información", color: "#3b82f6", bg: "#3b82f620" },
-  special_request: { label: "Solicitud especial", color: "#06b6d4", bg: "#06b6d420" },
-  urgency: { label: "Urgente", color: "#f97316", bg: "#f9731620" },
-  feedback: { label: "Feedback", color: "#22c55e", bg: "#22c55e20" },
-  other: { label: "Otro", color: "var(--muted)", bg: "var(--surface-3)" },
+type Agent = { id: string; name: string; type: string };
+
+type Tone = "neutral" | "success" | "warn" | "danger" | "info" | "brand" | "outline";
+
+/** Tonos del sistema en vez de hexes crudos: un rojo con alpha fijo, pensado
+ *  para fondo claro, queda ilegible apenas el tema cambia a oscuro. */
+const TYPE_CONFIG: Record<string, { label: string; tone: Tone }> = {
+  complaint: { label: "Queja", tone: "danger" },
+  technical_support: { label: "Soporte técnico", tone: "info" },
+  information: { label: "Información", tone: "neutral" },
+  special_request: { label: "Solicitud especial", tone: "brand" },
+  urgency: { label: "Urgente", tone: "danger" },
+  feedback: { label: "Feedback", tone: "success" },
+  other: { label: "Otro", tone: "outline" },
 };
 
-type Agent = {
-  id: string;
-  name: string;
-  type: string;
+const STATUS_CONFIG: Record<SupportTicket["status"], { label: string; tone: Tone }> = {
+  pending: { label: "Pendiente", tone: "warn" },
+  contacted: { label: "Contactado", tone: "info" },
+  closed: { label: "Cerrado", tone: "success" },
 };
 
-const STATUS_CONFIG = {
-  pending: { label: "Pendiente", color: "#f59e0b", bg: "#f59e0b20" },
-  contacted: { label: "Contactado", color: "#3b82f6", bg: "#3b82f620" },
-  closed: { label: "Cerrado", color: "#22c55e", bg: "#22c55e20" },
-};
+const STATUS_TABS = [
+  { key: "pending" as const, label: "Pendientes" },
+  { key: "contacted" as const, label: "Contactados" },
+  { key: "closed" as const, label: "Cerrados" },
+];
 
 export default function SupportTicketsPage() {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<string>("pending");
+  const [filter, setFilter] = useState<"pending" | "contacted" | "closed">("pending");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [working, setWorking] = useState<string | null>(null);
   // Visibles por defecto: si se ocultan, quien prueba el agente no ve nunca sus tickets.
   const [showTest, setShowTest] = useState(true);
 
@@ -65,168 +76,142 @@ export default function SupportTicketsPage() {
   useEffect(() => { load(); }, [filter, showTest]);
 
   async function updateTicket(ticketId: string, status: "contacted" | "closed", notes?: string) {
+    setWorking(ticketId);
     await fetch("/api/support-tickets", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ticket_id: ticketId, status, notes }),
     });
-    load();
+    await load();
+    setWorking(null);
   }
 
-  function getAgentName(agentId: string): string {
-    return agents.find((a) => a.id === agentId)?.name || "Agente";
-  }
-
-  if (loading) return <div className="wrap"><p className="muted">Cargando tickets...</p></div>;
+  const getAgentName = (agentId: string) =>
+    agents.find((a) => a.id === agentId)?.name || "Agente";
 
   return (
-    <div className="wrap" style={{ maxWidth: 700, margin: "0 auto" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Tickets de Soporte</h1>
-          <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-            Clientes que necesitan atención humana
-          </p>
-        </div>
-        <a href="/dashboard" className="btn btn-ghost" style={{ textDecoration: "none" }}>
-          ← Volver
-        </a>
-      </div>
+    <div className="wrap wrap-narrow stack-lg">
+      <PageHeader
+        title="Tickets de soporte"
+        subtitle="Clientes que necesitan atención humana."
+      />
 
-      {/* Filtros */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 20, alignItems: "center" }}>
-        {(["pending", "contacted", "closed"] as const).map((status) => (
-          <button
-            key={status}
-            onClick={() => setFilter(status)}
-            className={`btn ${filter === status ? "" : "btn-ghost"}`}
-            style={{ fontSize: 13 }}
-          >
-            {STATUS_CONFIG[status].label}
-          </button>
-        ))}
-
-        <label style={{
-          marginLeft: "auto", fontSize: 12, color: "var(--muted)",
-          display: "flex", alignItems: "center", gap: 6, cursor: "pointer",
-        }}>
+      <div className="cluster-between">
+        <Segmented options={STATUS_TABS} active={filter} onChange={setFilter} />
+        <label className="cluster text-sm muted" style={{ gap: 6, margin: 0, cursor: "pointer", fontWeight: 500 }}>
           <input
             type="checkbox"
             checked={showTest}
             onChange={(e) => setShowTest(e.target.checked)}
-            style={{ cursor: "pointer" }}
           />
           Mostrar pruebas
         </label>
       </div>
 
-      {tickets.length === 0 ? (
-        <div style={{ textAlign: "center", padding: 40 }}>
-          <p className="muted">No hay tickets {filter === "pending" ? "pendientes" : `con estado "${filter}"`}</p>
+      {loading ? (
+        <div className="stack">
+          {[0, 1, 2].map((i) => <Skeleton key={i} height={150} radius={15} />)}
         </div>
+      ) : tickets.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={filter === "pending" ? "checkCircle" : "inbox"}
+            title={
+              filter === "pending"
+                ? "Nada pendiente"
+                : `Sin tickets ${filter === "contacted" ? "contactados" : "cerrados"}`
+            }
+            text={
+              filter === "pending"
+                ? "Todos los clientes que pidieron ayuda ya fueron atendidos."
+                : "Cuando resuelvas tickets van a aparecer acá."
+            }
+          />
+        </Card>
       ) : (
-        <div style={{ display: "grid", gap: 12 }}>
+        <div className="stack">
           {tickets.map((ticket) => {
             const statusConf = STATUS_CONFIG[ticket.status];
             const typeConf = ticket.ticket_type ? TYPE_CONFIG[ticket.ticket_type] : null;
-            const agentName = getAgentName(ticket.agent_id);
-            const minutesAgo = Math.round((Date.now() - new Date(ticket.created_at).getTime()) / 60000);
             const history = ticket.conversation_history ?? [];
             const isOpen = expanded === ticket.id;
+            const busy = working === ticket.id;
 
             return (
-              <div key={ticket.id} className="card" style={{ padding: 16 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span style={{
-                      padding: "2px 8px", borderRadius: 4, fontSize: 11, fontWeight: 600,
-                      background: statusConf.bg, color: statusConf.color,
-                    }}>
-                      {statusConf.label}
-                    </span>
-                    {typeConf && (
-                      <span style={{
-                        padding: "2px 8px", borderRadius: 4, fontSize: 11, fontWeight: 600,
-                        background: typeConf.bg, color: typeConf.color,
-                      }}>
-                        {typeConf.label}
-                      </span>
-                    )}
+              <Card
+                key={ticket.id}
+                className="stack"
+                accent={ticket.status === "pending" ? "var(--warn)" : undefined}
+              >
+                <div className="cluster-between">
+                  <div className="cluster" style={{ gap: "var(--sp-2)" }}>
+                    <Badge tone={statusConf.tone}>{statusConf.label}</Badge>
+                    {typeConf && <Badge tone={typeConf.tone}>{typeConf.label}</Badge>}
                     {ticket.is_test && (
-                      <span style={{
-                        padding: "2px 8px", borderRadius: 4, fontSize: 11, fontWeight: 600,
-                        background: "var(--surface-3)", color: "var(--muted)", border: "1px dashed var(--line-strong)",
-                      }}>
-                        Prueba
-                      </span>
+                      <Badge tone="outline" icon="play">Prueba</Badge>
                     )}
-                    <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                      vía {agentName}
-                    </span>
                   </div>
-                  <span style={{ fontSize: 11, color: "var(--muted)" }}>
-                    hace {minutesAgo < 60 ? `${minutesAgo} min` : `${Math.round(minutesAgo / 60)}h`}
+                  <span className="cluster text-xs faint" style={{ gap: 5, flexWrap: "nowrap" }}>
+                    <Icon name="clock" size={12} />
+                    {timeAgo(ticket.created_at)}
                   </span>
                 </div>
 
-                {/* El problema es lo primero que el dueño necesita leer */}
+                {/* El resumen es lo primero que el dueño necesita leer. */}
                 {ticket.agent_summary && (
-                  <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 6, lineHeight: 1.4 }}>
-                    {ticket.agent_summary}
-                  </div>
+                  <h3 style={{ fontSize: "var(--fs-md)", lineHeight: 1.4 }}>{ticket.agent_summary}</h3>
                 )}
 
-                <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>
-                  {ticket.customer_name || "Cliente anónimo"}
+                <div className="cluster text-sm muted" style={{ gap: "var(--sp-2)" }}>
+                  <span className="cluster" style={{ gap: 5 }}>
+                    <Icon name="user" size={13} />
+                    {ticket.customer_name || "Cliente anónimo"}
+                  </span>
                   {ticket.customer_contact && (
-                    <span style={{ color: "var(--brand)" }}> · {ticket.customer_contact}</span>
+                    <span className="cluster" style={{ gap: 5, color: "var(--brand)" }}>
+                      <Icon name="messageSquare" size={13} />
+                      {ticket.customer_contact}
+                    </span>
                   )}
+                  <span className="cluster faint" style={{ gap: 5 }}>
+                    <Icon name="agents" size={13} />
+                    {getAgentName(ticket.agent_id)}
+                  </span>
                 </div>
 
-                {/* En sus propias palabras */}
+                {/* La cita verbatim del cliente, tratada como cita: es el dato
+                    de más valor del ticket y merece jerarquía propia. */}
                 {ticket.customer_message && (
-                  <div style={{
-                    padding: 10, background: "var(--surface-2)", borderRadius: 6,
-                    fontSize: 13, lineHeight: 1.5, marginBottom: 8,
-                    borderLeft: "3px solid var(--line)",
-                  }}>
-                    <div style={{ fontSize: 10, color: "var(--muted)", marginBottom: 4, textTransform: "uppercase", letterSpacing: 0.5 }}>
-                      El cliente dijo
-                    </div>
+                  <blockquote className="quote">
+                    <div className="eyebrow" style={{ marginBottom: 3 }}>El cliente dijo</div>
                     {ticket.customer_message}
-                  </div>
+                  </blockquote>
                 )}
 
                 {history.length > 0 && (
-                  <div style={{ marginBottom: 8 }}>
+                  <div>
                     <button
+                      className="btn-link text-sm cluster"
+                      style={{ gap: 5 }}
                       onClick={() => setExpanded(isOpen ? null : ticket.id)}
-                      style={{
-                        fontSize: 12, color: "var(--muted)", background: "transparent",
-                        border: "none", padding: 0, cursor: "pointer", textDecoration: "underline",
-                      }}
+                      aria-expanded={isOpen}
                     >
-                      {isOpen ? "Ocultar" : "Ver"} conversación completa ({history.length} mensajes)
+                      <Icon
+                        name="chevronRight"
+                        size={13}
+                        style={{ transform: isOpen ? "rotate(90deg)" : "none", transition: "transform var(--dur) var(--ease)" }}
+                      />
+                      {isOpen ? "Ocultar" : "Ver"} conversación ({history.length} mensajes)
                     </button>
 
                     {isOpen && (
-                      <div style={{
-                        marginTop: 8, padding: 10, background: "var(--surface-2)", borderRadius: 6,
-                        display: "flex", flexDirection: "column", gap: 8, maxHeight: 320, overflowY: "auto",
-                      }}>
+                      <div className="transcript">
                         {history.map((m, i) => (
-                          <div key={i} style={{ alignSelf: m.role === "user" ? "flex-start" : "flex-end", maxWidth: "85%" }}>
-                            <div style={{ fontSize: 10, color: "var(--muted)", marginBottom: 2 }}>
+                          <div key={i} className={`bubble-row ${m.role === "user" ? "is-user" : "is-agent"}`}>
+                            <div className="text-xs faint" style={{ marginBottom: 2 }}>
                               {m.role === "user" ? "Cliente" : "Agente"}
                             </div>
-                            <div style={{
-                              padding: "6px 10px", borderRadius: 6, fontSize: 12, lineHeight: 1.45,
-                              background: m.role === "user" ? "var(--surface-3)" : "var(--card)",
-                              border: m.role === "user" ? "none" : "1px solid var(--line)",
-                              whiteSpace: "pre-wrap",
-                            }}>
-                              {m.content}
-                            </div>
+                            <div className="bubble">{m.content}</div>
                           </div>
                         ))}
                       </div>
@@ -235,40 +220,30 @@ export default function SupportTicketsPage() {
                 )}
 
                 {ticket.notes && (
-                  <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8, fontStyle: "italic" }}>
+                  <div className="text-sm muted" style={{ fontStyle: "italic" }}>
                     Notas: {ticket.notes}
                   </div>
                 )}
 
-                {ticket.status === "pending" && (
-                  <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                    <button
-                      className="btn"
-                      onClick={() => updateTicket(ticket.id, "contacted")}
-                      style={{ fontSize: 12 }}
-                    >
-                      Marcar contactado
-                    </button>
-                    <button
-                      className="btn btn-ghost"
+                {ticket.status !== "closed" && (
+                  <div className="cluster">
+                    {ticket.status === "pending" && (
+                      <Button
+                        size="sm" icon="check" loading={busy}
+                        onClick={() => updateTicket(ticket.id, "contacted")}
+                      >
+                        Marcar contactado
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost" size="sm" icon="x" disabled={busy}
                       onClick={() => updateTicket(ticket.id, "closed")}
-                      style={{ fontSize: 12 }}
                     >
                       Cerrar ticket
-                    </button>
+                    </Button>
                   </div>
                 )}
-
-                {ticket.status === "contacted" && (
-                  <button
-                    className="btn btn-ghost"
-                    onClick={() => updateTicket(ticket.id, "closed")}
-                    style={{ fontSize: 12, marginTop: 8 }}
-                  >
-                    Cerrar ticket
-                  </button>
-                )}
-              </div>
+              </Card>
             );
           })}
         </div>

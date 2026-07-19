@@ -12,10 +12,10 @@ type AdminUser = {
 };
 
 const NAV_ITEMS = [
-  { path: "/admin", label: "Dashboard", icon: "📊" },
-  { path: "/admin/whatsapp", label: "WhatsApp Lines", icon: "📱" },
-  { path: "/admin/users", label: "Usuarios", icon: "👥" },
-  { path: "/admin/settings", label: "Configuración", icon: "⚙️" },
+  { path: "/admin", label: "Dashboard" },
+  { path: "/admin/whatsapp", label: "WhatsApp Lines" },
+  { path: "/admin/users", label: "Usuarios" },
+  { path: "/admin/settings", label: "Configuración" },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -93,7 +93,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       }}>
         {/* Logo */}
         <div style={{ padding: "0 20px", marginBottom: 24 }}>
-          <div style={{ fontSize: 18, fontWeight: 700 }}>🛡️ Admin Panel</div>
+          <div style={{ fontSize: 18, fontWeight: 700 }}>Admin Panel</div>
           <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2 }}>
             {admin.role === "superadmin" ? "Super Admin" : "Admin"}
           </div>
@@ -121,7 +121,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   transition: "all 0.15s",
                 }}
               >
-                <span>{item.icon}</span>
                 {item.label}
               </a>
             );

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import Link from "next/link";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -71,7 +72,7 @@ export default function AdminLoginPage() {
         boxShadow: "var(--shadow-md)",
       }}>
         <div style={{ textAlign: "center", marginBottom: 24 }}>
-          <div style={{ fontSize: 24, marginBottom: 8 }}>🔒</div>
+          
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Admin Panel</h1>
           <p style={{ fontSize: 13, color: "var(--muted)", margin: "4px 0 0" }}>
             Acceso restringido a administradores
@@ -116,7 +117,7 @@ export default function AdminLoginPage() {
           {error && (
             <div style={{
               padding: 10, marginBottom: 16, borderRadius: 6,
-              background: "#fbeae8", color: "var(--hot)", fontSize: 13,
+              background: "var(--danger-tint)", color: "var(--danger)", fontSize: 13,
             }}>
               {error}
             </div>
@@ -137,9 +138,9 @@ export default function AdminLoginPage() {
         </form>
 
         <div style={{ marginTop: 20, textAlign: "center" }}>
-          <a href="/login" style={{ fontSize: 12, color: "var(--muted)" }}>
-            ← Volver al login de usuarios
-          </a>
+          <Link href="/login" style={{ fontSize: 12, color: "var(--muted)" }}>
+            Volver al login de usuarios
+          </Link>
         </div>
       </div>
     </div>

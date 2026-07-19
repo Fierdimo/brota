@@ -32,7 +32,9 @@ export async function updateSession(request: NextRequest) {
 
   // Rutas protegidas: requieren sesión.
   const path = request.nextUrl.pathname;
-  const protectedPaths = ["/dashboard", "/agents", "/leads", "/settings"];
+  // `/planes` queda fuera a propósito: es la página de precios y tiene que
+  // poder verse sin cuenta.
+  const protectedPaths = ["/dashboard", "/agents", "/leads", "/settings", "/support-tickets"];
   const isProtected = protectedPaths.some((p) => path.startsWith(p));
 
   if (!user && isProtected) {

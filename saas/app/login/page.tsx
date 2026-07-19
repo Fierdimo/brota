@@ -88,10 +88,10 @@ export default function LoginPage() {
         </form>
 
         {status === "done" && (
-          <p style={{ marginTop: 12, color: "#22c55e" }}>✅ {msg}</p>
+          <p style={{ marginTop: 12, color: "var(--success)" }}>{msg}</p>
         )}
         {status === "error" && (
-          <p style={{ marginTop: 12, color: "#ef4444" }}>❌ {msg}</p>
+          <p style={{ marginTop: 12, color: "var(--danger)" }}>{msg}</p>
         )}
 
         <p style={{ marginTop: 16, textAlign: "center", fontSize: 14 }}>

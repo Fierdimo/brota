@@ -1,9 +1,15 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useEffect } from "react";
-
-type AgentType = "leadgen" | "support" | "content" | "research" | "invoice";
-type AgentStatus = "inactive" | "active" | "paused";
+import {
+  Card, CardHeader, CardBody, CardSection, Button, ButtonLink, Badge, Banner,
+  Progress, Stat, EmptyState, IconBox, Icon, PageSkeleton,
+} from "@/components/ui";
+import {
+  AGENT_TYPES, agentMeta, PLAN_DISPLAY, usageTone, timeAgo,
+  type AgentType, type AgentStatus,
+} from "@/lib/agent-meta";
 
 type Agent = {
   id: string;
@@ -22,12 +28,7 @@ type AgentStats = {
   by_type: Record<AgentType, number>;
 };
 
-type Account = {
-  plan: string;
-  status: string;
-  usage_count: number;
-  usage_limit: number;
-};
+type Account = { plan: string; status: string; usage_count: number; usage_limit: number };
 
 type Subscription = {
   id: string;
@@ -69,27 +70,14 @@ type SupportTicket = {
   created_at: string;
 };
 
-const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string; color: string }> = {
-  leadgen: { name: "LeadGen", icon: "🎯", color: "#3b82f6" },
-  support: { name: "Soporte", icon: "💬", color: "#22c55e" },
-  content: { name: "Contenido", icon: "📝", color: "#a855f7" },
-  research: { name: "Research", icon: "📊", color: "#f59e0b" },
-  invoice: { name: "Invoice & Pay", icon: "💰", color: "#ef4444" },
+const ADDON_DISPLAY: Record<string, string> = {
+  support: "Soporte",
+  content: "Contenido",
+  research: "Research",
+  invoice: "Invoice & Pay",
 };
 
-const PLAN_DISPLAY: Record<string, string> = {
-  none: "Sin plan",
-  starter: "Starter",
-  growth: "Growth",
-  enterprise: "Enterprise",
-};
-
-const ADDON_DISPLAY: Record<string, { name: string; icon: string }> = {
-  support: { name: "Soporte", icon: "💬" },
-  content: { name: "Contenido", icon: "📝" },
-  research: { name: "Research", icon: "📊" },
-  invoice: { name: "Invoice & Pay", icon: "💰" },
-};
+const fmt = (n: number) => n.toLocaleString("es");
 
 export default function DashboardPage() {
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -102,6 +90,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [tokenPacks, setTokenPacks] = useState<TokenPack[]>([]);
   const [buyingTokens, setBuyingTokens] = useState<string | null>(null);
+  const [resolving, setResolving] = useState<string | null>(null);
 
   async function load() {
     const [agentsRes, accountRes, subsRes, creditsRes, ticketsRes, packsRes] = await Promise.all([
@@ -113,12 +102,10 @@ export default function DashboardPage() {
       fetch("/api/tokens/packs"),
     ]);
 
-    const agentsData = await agentsRes.json();
-    const accountData = await accountRes.json();
-    const subsData = await subsRes.json();
-    const creditsData = await creditsRes.json();
-    const ticketsData = await ticketsRes.json();
-    const packsData = await packsRes.json();
+    const [agentsData, accountData, subsData, creditsData, ticketsData, packsData] = await Promise.all([
+      agentsRes.json(), accountRes.json(), subsRes.json(),
+      creditsRes.json(), ticketsRes.json(), packsRes.json(),
+    ]);
 
     setAgents(agentsData.agents || []);
     setStats(agentsData.stats || null);
@@ -131,9 +118,7 @@ export default function DashboardPage() {
     setLoading(false);
   }
 
-  useEffect(() => {
-    load();
-  }, []);
+  useEffect(() => { load(); }, []);
 
   async function openPortal() {
     const res = await fetch("/api/portal", { method: "POST" });
@@ -166,462 +151,397 @@ export default function DashboardPage() {
     }
   }
 
-  // ── Derivar estado de suscripción ──────────────────────────────
+  async function resolveTicket(id: string, status: "contacted" | "closed") {
+    setResolving(id);
+    await fetch("/api/support-tickets", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket_id: id, status }),
+    });
+    await load();
+    setResolving(null);
+  }
+
+  // ── Derivar estado de suscripción ────────────────────────────────────────
+  const stillValid = (s: Subscription) =>
+    s.current_period_end && new Date(s.current_period_end) > new Date();
+
   const activeBase = subscriptions.find(
     (s) => s.type === "base" && (s.status === "active" || s.status === "trialing")
   );
   const activeAddons = subscriptions.filter(
     (s) => s.type === "addon" && (s.status === "active" || s.status === "trialing")
   );
-
-  // Suscripción en past_due con grace period
   const pastDueBase = subscriptions.find(
-    (s) =>
-      s.type === "base" &&
-      s.status === "past_due" &&
-      s.current_period_end &&
-      new Date(s.current_period_end) > new Date()
+    (s) => s.type === "base" && s.status === "past_due" && stillValid(s)
   );
-
-  // Suscripción cancelada pero aún vigente hasta fin de periodo
   const cancellingBase = subscriptions.find(
-    (s) =>
-      s.type === "base" &&
-      s.cancel_at_period_end &&
-      s.current_period_end &&
-      new Date(s.current_period_end) > new Date()
+    (s) => s.type === "base" && s.cancel_at_period_end && stillValid(s)
   );
 
-  // El plan efectivo: active > past_due (grace) > canceled (vigente)
+  // Plan efectivo: active > past_due (grace) > canceled (vigente)
   const effectiveBase = activeBase || pastDueBase || cancellingBase;
 
-  // Addons en past_due o cancelando
   const pastDueAddons = subscriptions.filter(
-    (s) =>
-      s.type === "addon" &&
-      s.status === "past_due" &&
-      s.current_period_end &&
-      new Date(s.current_period_end) > new Date()
+    (s) => s.type === "addon" && s.status === "past_due" && stillValid(s)
   );
   const cancellingAddons = subscriptions.filter(
-    (s) =>
-      s.type === "addon" &&
-      s.cancel_at_period_end &&
-      s.current_period_end &&
-      new Date(s.current_period_end) > new Date()
+    (s) => s.type === "addon" && s.cancel_at_period_end && stillValid(s)
   );
 
-  if (loading) {
-    return <div className="wrap"><p className="muted">Cargando...</p></div>;
-  }
+  if (loading) return <PageSkeleton />;
+
+  const activeAgents = agents.filter((a) => a.status === "active");
+  const totalRemaining = creditBalances.reduce((sum, c) => sum + c.remaining, 0);
+  const totalLimit = creditBalances.reduce((sum, c) => sum + c.limit, 0);
+  const creditsPct = totalLimit > 0 ? ((totalLimit - totalRemaining) / totalLimit) * 100 : 0;
+  const lowCredits = creditBalances.filter((c) => c.percentage >= 75);
+  const canCreate = account?.status === "active" || account?.status === "past_due";
+
+  const fecha = (iso: string) =>
+    new Date(iso).toLocaleDateString("es", { day: "numeric", month: "long" });
 
   return (
-    <div className="wrap">
-      <h1 style={{ marginBottom: 24 }}>Dashboard</h1>
+    <div className="wrap stack-lg">
+      <PageHeaderRow canCreate={canCreate} />
 
-      {/* ── Banner de estado ──────────────────────────────────── */}
-      {account?.status === "past_due" && (
-        <div style={{
-          padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "#fbf0dd", border: "1px solid #f0d9ac",
-          display: "flex", justifyContent: "space-between", alignItems: "center",
-        }}>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 14, color: "var(--warm)" }}>
-              ⚠️ Pago pendiente
-            </div>
-            <div style={{ fontSize: 13, color: "var(--warm)", marginTop: 2 }}>
-              Tu acceso se mantiene hasta{" "}
-              {pastDueBase?.current_period_end
-                ? new Date(pastDueBase.current_period_end).toLocaleDateString("es", {
-                    day: "numeric", month: "long",
-                  })
-                : "próxima fecha de cobro"}
-              . Actualiza tu método de pago.
-            </div>
-          </div>
-          <button
-            className="btn"
-            onClick={openPortal}
-            style={{ fontSize: 13, background: "#f59e0b", color: "#000", whiteSpace: "nowrap" }}
+      {/* ── Avisos de cuenta ────────────────────────────────────────────── */}
+      <div className="stack">
+        {account?.status === "past_due" && (
+          <Banner
+            tone="warn"
+            title="Pago pendiente"
+            action={<Button size="sm" onClick={openPortal}>Actualizar pago</Button>}
           >
-            Actualizar pago
-          </button>
-        </div>
-      )}
-
-      {account?.status === "canceled" && !effectiveBase && activeAddons.length === 0 && (
-        <div style={{
-          padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "var(--surface-2)", border: "1px solid var(--line-strong)",
-          display: "flex", justifyContent: "space-between", alignItems: "center",
-        }}>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 14 }}>
-              Suscripción cancelada
-            </div>
-            <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 2 }}>
-              Tus agentes han sido desactivados. Elige un plan para reactivarlos.
-            </div>
-          </div>
-          <a href="/planes" className="btn" style={{ fontSize: 13, textDecoration: "none", whiteSpace: "nowrap" }}>
-            Elegir plan
-          </a>
-        </div>
-      )}
-
-      {cancellingBase && (
-        <div style={{
-          padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "#fbf0dd", border: "1px solid #f0d9ac",
-          display: "flex", justifyContent: "space-between", alignItems: "center",
-        }}>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 14, color: "var(--warm)" }}>
-              📅 Plan cancelado
-            </div>
-            <div style={{ fontSize: 13, color: "var(--warm)", marginTop: 2 }}>
-              Tu plan sigue activo hasta el{" "}
-              {new Date(cancellingBase.current_period_end!).toLocaleDateString("es", {
-                day: "numeric", month: "long",
-              })}.
-            </div>
-          </div>
-          <a href="/planes" className="btn" style={{ fontSize: 13, textDecoration: "none", whiteSpace: "nowrap" }}>
-            Reactivar
-          </a>
-        </div>
-      )}
-
-      {account?.status === "inactive" && (
-        <div style={{
-          padding: "14px 18px", marginBottom: 20, borderRadius: 8,
-          background: "#e8f1fa", border: "1px solid #bcd9f0",
-          display: "flex", justifyContent: "space-between", alignItems: "center",
-        }}>
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 14, color: "var(--cold)" }}>
-              Empieza automatizando tu negocio
-            </div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2 }}>
-              Elige un plan base o contrata un agente independiente.
-            </div>
-          </div>
-          <a href="/planes" className="btn" style={{ fontSize: 13, textDecoration: "none", whiteSpace: "nowrap" }}>
-            Ver planes
-          </a>
-        </div>
-      )}
-
-      {/* ── Suscripción ───────────────────────────────────────── */}
-      <div className="card" style={{ padding: 20, marginBottom: 20 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-          <div>
-            <div style={{ fontSize: 14, color: "var(--muted)" }}>Plan actual</div>
-            <div style={{ fontSize: 22, fontWeight: 700 }}>
-              {effectiveBase
-                ? PLAN_DISPLAY[effectiveBase.plan] || effectiveBase.plan
-                : "Solo agentes independientes"}
-            </div>
-            {effectiveBase?.cancel_at_period_end && (
-              <div style={{ fontSize: 12, color: "#eab308", marginTop: 4 }}>
-                Se cancela el {new Date(effectiveBase.current_period_end!).toLocaleDateString("es")}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── Créditos por agente ──────────────────────────────── */}
-        {creditBalances.length > 0 && (
-          <div style={{ marginTop: 16, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10 }}>Créditos por agente</div>
-            <div style={{ display: "grid", gap: 12 }}>
-              {creditBalances.map((cb) => {
-                const info = AGENT_TYPE_INFO[cb.agentType as AgentType];
-                return (
-                  <div key={cb.agentType}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <span>{info?.icon}</span>
-                        <span style={{ fontSize: 13, fontWeight: 500 }}>{info?.name || cb.agentType}</span>
-                      </div>
-                      <span style={{ fontSize: 12, color: "var(--muted)" }}>
-                        {cb.used.toLocaleString()} / {cb.limit.toLocaleString()}
-                        {cb.purchasedCredits > 0 && (
-                          <span style={{ color: "var(--brand)", marginLeft: 4 }}>
-                            (+{cb.purchasedCredits.toLocaleString()} comprados)
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                    <div style={{ height: 6, background: "var(--surface-3)", borderRadius: 3 }}>
-                      <div style={{
-                        height: "100%",
-                        width: `${Math.min(cb.percentage, 100)}%`,
-                        background: cb.percentage > 80 ? "#ef4444" : "var(--brand)",
-                        borderRadius: 3,
-                        transition: "width 0.3s",
-                      }} />
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 2 }}>
-                      <span className="muted">{cb.remaining.toLocaleString()} restantes</span>
-                      <div style={{ display: "flex", gap: 8 }}>
-                        {cb.subscriptionId && (
-                          <button
-                            onClick={() => buyTokens("tokens_10k", cb.subscriptionId)}
-                            disabled={buyingTokens !== null}
-                            style={{
-                              background: "none", border: "none", color: "var(--brand)",
-                              cursor: "pointer", fontSize: 11, fontWeight: 600, padding: 0,
-                            }}
-                          >
-                            {buyingTokens === "tokens_10k" ? "Comprando..." : "Comprar +10k"}
-                          </button>
-                        )}
-                        {cb.percentage > 80 && (
-                          <a href="/planes" style={{ color: "#ef4444", textDecoration: "none", fontWeight: 600 }}>
-                            Upgrade
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+            Tu acceso se mantiene hasta el{" "}
+            {pastDueBase?.current_period_end ? fecha(pastDueBase.current_period_end) : "próximo cobro"}.
+          </Banner>
         )}
 
-        {/* Addons activos */}
-        {(activeAddons.length > 0 || pastDueAddons.length > 0 || cancellingAddons.length > 0) && (
-          <div style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
-            <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>Agentes activos:</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {activeAddons.map((a) => {
-                const info = ADDON_DISPLAY[a.plan];
-                return (
-                  <span key={a.id} style={{
-                    display: "inline-flex", alignItems: "center", gap: 4,
-                    padding: "4px 10px", background: "var(--surface-3)", borderRadius: 6, fontSize: 13,
-                  }}>
-                    {info?.icon} {info?.name || a.plan}
-                  </span>
-                );
-              })}
-              {pastDueAddons.map((a) => {
-                const info = ADDON_DISPLAY[a.plan];
-                return (
-                  <span key={a.id} style={{
-                    display: "inline-flex", alignItems: "center", gap: 4,
-                    padding: "4px 10px", background: "#fbf0dd", borderRadius: 6, fontSize: 13, color: "var(--warm)",
-                  }}>
-                    {info?.icon} {info?.name || a.plan} ⚠️ pago pendiente
-                  </span>
-                );
-              })}
-              {cancellingAddons.map((a) => {
-                const info = ADDON_DISPLAY[a.plan];
-                return (
-                  <span key={a.id} style={{
-                    display: "inline-flex", alignItems: "center", gap: 4,
-                    padding: "4px 10px", background: "var(--surface-3)", borderRadius: 6, fontSize: 13,
-                  }}>
-                    {info?.icon} {info?.name || a.plan}
-                    <span style={{ color: "#eab308", fontSize: 11 }}>(cancelando)</span>
-                  </span>
-                );
-              })}
-            </div>
-          </div>
+        {account?.status === "canceled" && !effectiveBase && activeAddons.length === 0 && (
+          <Banner
+            tone="danger"
+            title="Suscripción cancelada"
+            action={<ButtonLink href="/planes" size="sm">Elegir plan</ButtonLink>}
+          >
+            Tus agentes fueron desactivados. Elegí un plan para reactivarlos.
+          </Banner>
         )}
 
-        <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-          <a href="/planes" className="btn btn-ghost" style={{ textDecoration: "none", fontSize: 13 }}>
-            Cambiar plan
-          </a>
-          {(account?.status === "active" || account?.status === "past_due") && (
-            <button className="btn btn-ghost" onClick={openPortal} style={{ fontSize: 13 }}>
-              Gestionar facturación
-            </button>
-          )}
-        </div>
-      </div>
+        {cancellingBase && (
+          <Banner
+            tone="warn"
+            icon="calendar"
+            title="Plan cancelado"
+            action={<ButtonLink href="/planes" size="sm" variant="ghost">Reactivar</ButtonLink>}
+          >
+            Tu plan sigue activo hasta el {fecha(cancellingBase.current_period_end!)}.
+          </Banner>
+        )}
 
-      {/* ── Stats de agentes ──────────────────────────────────── */}
-      {stats && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 12, marginBottom: 20 }}>
-          {(Object.keys(AGENT_TYPE_INFO) as AgentType[]).map((type) => {
-            const info = AGENT_TYPE_INFO[type];
-            const count = stats.by_type[type];
-            return (
-              <div key={type} className="card" style={{ padding: 16, textAlign: "center" }}>
-                <div style={{ fontSize: 24 }}>{info.icon}</div>
-                <div style={{ fontSize: 20, fontWeight: 700, marginTop: 4 }}>{count}</div>
-                <div className="muted" style={{ fontSize: 12 }}>{info.name}</div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+        {account?.status === "inactive" && (
+          <Banner
+            tone="info"
+            icon="sparkles"
+            title="Empezá automatizando tu negocio"
+            action={<ButtonLink href="/planes" size="sm">Ver planes</ButtonLink>}
+          >
+            Elegí un plan base o contratá un agente independiente.
+          </Banner>
+        )}
 
-      {/* ── Agentes activos ───────────────────────────────────── */}
-      <div className="card" style={{ padding: 20 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h2 style={{ fontSize: 16, margin: 0 }}>Agentes Activos</h2>
-          <a href="/agents" style={{ fontSize: 13, color: "var(--brand)", textDecoration: "none" }}>
-            Ver todos →
-          </a>
-        </div>
-
-        {agents.filter((a) => a.status === "active").length === 0 ? (
-          <div style={{ textAlign: "center", padding: 30 }}>
-            <p className="muted">No tienes agentes activos</p>
-            {account?.status === "active" || account?.status === "past_due" ? (
-              <a href="/agents/new" className="btn" style={{ marginTop: 12, textDecoration: "none" }}>
-                Crear primer agente
-              </a>
-            ) : (
-              <a href="/planes" className="btn" style={{ marginTop: 12, textDecoration: "none" }}>
-                Elegir plan para empezar
-              </a>
-            )}
-          </div>
-        ) : (
-          <div style={{ display: "grid", gap: 12 }}>
-            {agents.filter((a) => a.status === "active").map((agent) => {
-              const info = AGENT_TYPE_INFO[agent.type];
-              const usagePercent = agent.usage_limit > 0
-                ? Math.round((agent.usage_count / agent.usage_limit) * 100)
-                : 0;
-
-              return (
-                <a
-                  key={agent.id}
-                  href={`/agents/${agent.id}`}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 16,
-                    padding: 16, background: "var(--surface-2)", borderRadius: 8,
-                    textDecoration: "none", color: "var(--text)",
-                  }}
-                >
-                  <div style={{
-                    width: 40, height: 40, borderRadius: 8,
-                    background: `${info.color}20`, display: "flex",
-                    alignItems: "center", justifyContent: "center", fontSize: 20,
-                  }}>
-                    {info.icon}
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 600 }}>{agent.name}</div>
-                    <div className="muted" style={{ fontSize: 12 }}>{info.name}</div>
-                  </div>
-                  <div style={{ textAlign: "right" }}>
-                    <div style={{ fontSize: 13 }}>{agent.usage_count} / {agent.usage_limit}</div>
-                    <div className="muted" style={{ fontSize: 11 }}>usos</div>
-                  </div>
-                  <div style={{ width: 60, height: 6, background: "var(--surface-3)", borderRadius: 3 }}>
-                    <div style={{
-                      height: "100%", width: `${Math.min(usagePercent, 100)}%`,
-                      background: usagePercent > 80 ? "#ef4444" : "var(--brand)", borderRadius: 3,
-                    }} />
-                  </div>
-                </a>
-              );
-            })}
-          </div>
+        {lowCredits.length > 0 && (
+          <Banner
+            tone="warn"
+            icon="zap"
+            title={`Créditos bajos en ${lowCredits.length} agente${lowCredits.length > 1 ? "s" : ""}`}
+            action={<ButtonLink href="/planes" size="sm" variant="ghost">Ampliar</ButtonLink>}
+          >
+            {lowCredits.map((c) => agentMeta(c.agentType).name).join(", ")} —
+            {" "}por encima del 75% del consumo del período.
+          </Banner>
         )}
       </div>
 
-      {/* ── Tickets de soporte pendientes ──────────────────────── */}
+      {/* ── KPIs ────────────────────────────────────────────────────────────
+          Cuatro números que responden "¿cómo viene todo?" sin hacer scroll.
+          Antes había cinco tiles con el conteo por tipo de agente, que es un
+          dato de inventario, no de operación: se movió a /agents. */}
+      <div className="grid-auto" style={{ ["--min" as string]: "200px" }}>
+        <Stat
+          label="Agentes activos"
+          value={activeAgents.length}
+          meta={stats ? `de ${stats.total_agents} creados` : undefined}
+          icon="agents"
+          accent="var(--brand)"
+          tint="var(--brand-tint)"
+          href="/agents"
+        />
+        <Stat
+          label="Tickets pendientes"
+          value={pendingTickets}
+          meta={pendingTickets > 0 ? "esperando respuesta" : "todo al día"}
+          icon="tickets"
+          accent={pendingTickets > 0 ? "var(--warn)" : "var(--success)"}
+          tint={pendingTickets > 0 ? "var(--warn-tint)" : "var(--success-tint)"}
+          href="/support-tickets"
+        />
+        <Stat
+          label="Créditos restantes"
+          value={fmt(totalRemaining)}
+          meta={totalLimit > 0 ? `de ${fmt(totalLimit)} del período` : "sin plan activo"}
+          icon="zap"
+          accent="var(--info)"
+          tint="var(--info-tint)"
+        />
+        <Stat
+          label="Plan actual"
+          value={effectiveBase ? PLAN_DISPLAY[effectiveBase.plan] || effectiveBase.plan : "Sin plan base"}
+          meta={
+            effectiveBase?.cancel_at_period_end
+              ? `Se cancela el ${fecha(effectiveBase.current_period_end!)}`
+              : activeAddons.length > 0
+                ? `+${activeAddons.length} agente${activeAddons.length > 1 ? "s" : ""} independiente${activeAddons.length > 1 ? "s" : ""}`
+                : undefined
+          }
+          icon="plans"
+          accent="var(--agent-content)"
+          tint="var(--agent-content-tint)"
+          href="/planes"
+        />
+      </div>
+
+      {/* ── Requiere atención ───────────────────────────────────────────────
+          Va primero de todo lo accionable. Antes renderizaba debajo de la
+          lista de agentes: lo urgente quedaba fuera de la primera pantalla
+          justo cuando había clientes esperando. */}
       {pendingTickets > 0 && (
-        <div className="card" style={{ padding: 20, marginBottom: 20, border: "1px solid #f59e0b" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <span style={{ fontSize: 20 }}>🎫</span>
-              <h2 style={{ fontSize: 16, margin: 0 }}>Clientes esperando ayuda</h2>
-              <span style={{
-                padding: "2px 8px", borderRadius: 12, fontSize: 12, fontWeight: 600,
-                background: "#f59e0b20", color: "#f59e0b",
-              }}>
-                {pendingTickets} pendiente{pendingTickets > 1 ? "s" : ""}
-              </span>
-            </div>
-            <a href="/support-tickets" style={{ fontSize: 13, color: "var(--brand)", textDecoration: "none" }}>
-              Ver todos →
-            </a>
-          </div>
-
-          <div style={{ display: "grid", gap: 8 }}>
-            {tickets.slice(0, 3).map((ticket) => (
-              <div key={ticket.id} style={{
-                display: "flex", justifyContent: "space-between", alignItems: "center",
-                padding: 12, background: "var(--card)", borderRadius: 8,
-              }}>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>
-                    {ticket.customer_name || "Cliente anónimo"}
+        <Card flush accent="var(--warn)">
+          <CardHeader
+            title="Clientes esperando ayuda"
+            subtitle={`${pendingTickets} sin responder`}
+            icon="tickets"
+            action={
+              <ButtonLink href="/support-tickets" variant="subtle" size="sm" iconRight="arrowRight">
+                Ver todos
+              </ButtonLink>
+            }
+          />
+          <div className="list">
+            {tickets.slice(0, 4).map((ticket) => (
+              <div key={ticket.id} className="list-item">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="cluster" style={{ gap: "var(--sp-2)" }}>
+                    <span className="strong text-sm">{ticket.customer_name || "Cliente anónimo"}</span>
+                    <span className="text-xs faint">{timeAgo(ticket.created_at)}</span>
                   </div>
-                  <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>
-                    {ticket.customer_message.substring(0, 80)}...
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4 }}>
-                    hace {Math.round((Date.now() - new Date(ticket.created_at).getTime()) / 60000)} min
+                  <div className="text-sm muted clamp-2" style={{ marginTop: 1 }}>
+                    {ticket.agent_summary || ticket.customer_message}
                   </div>
                 </div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button
-                    className="btn btn-ghost"
-                    onClick={async () => {
-                      await fetch("/api/support-tickets", {
-                        method: "PUT",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ ticket_id: ticket.id, status: "contacted" }),
-                      });
-                      load();
-                    }}
-                    style={{ fontSize: 11, padding: "4px 8px" }}
+                <div className="cluster" style={{ flexWrap: "nowrap" }}>
+                  <Button
+                    variant="ghost" size="sm" icon="check"
+                    onClick={() => resolveTicket(ticket.id, "contacted")}
+                    loading={resolving === ticket.id}
                   >
                     Contactado
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    onClick={async () => {
-                      await fetch("/api/support-tickets", {
-                        method: "PUT",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ ticket_id: ticket.id, status: "closed" }),
-                      });
-                      load();
-                    }}
-                    style={{ fontSize: 11, padding: "4px 8px" }}
+                  </Button>
+                  <Button
+                    variant="subtle" size="sm"
+                    onClick={() => resolveTicket(ticket.id, "closed")}
+                    disabled={resolving === ticket.id}
                   >
                     Cerrar
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
           </div>
-        </div>
+        </Card>
       )}
 
-      {/* ── Accesos rápidos ───────────────────────────────────── */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, marginTop: 20 }}>
-        <a href="/leads" className="card" style={{ padding: 16, textDecoration: "none", textAlign: "center" }}>
-          <div style={{ fontSize: 24 }}>📋</div>
-          <div style={{ fontWeight: 600, marginTop: 8 }}>Pipeline</div>
-          <div className="muted" style={{ fontSize: 12 }}>Ver leads capturados</div>
-        </a>
-        <a href="/settings" className="card" style={{ padding: 16, textDecoration: "none", textAlign: "center" }}>
-          <div style={{ fontSize: 24 }}>⚙️</div>
-          <div style={{ fontWeight: 600, marginTop: 8 }}>Configuración</div>
-          <div className="muted" style={{ fontSize: 12 }}>Área de negocio</div>
-        </a>
-        <a href="/planes" className="card" style={{ padding: 16, textDecoration: "none", textAlign: "center" }}>
-          <div style={{ fontSize: 24 }}>💎</div>
-          <div style={{ fontWeight: 600, marginTop: 8 }}>Planes</div>
-          <div className="muted" style={{ fontSize: 12 }}>Ver planes y addons</div>
-        </a>
+      {/* ── Operación: agentes + créditos lado a lado ───────────────────── */}
+      <div className="dash-split">
+        <Card flush>
+          <CardHeader
+            title="Agentes activos"
+            icon="agents"
+            action={
+              <ButtonLink href="/agents" variant="subtle" size="sm" iconRight="arrowRight">
+                Ver todos
+              </ButtonLink>
+            }
+          />
+          {activeAgents.length === 0 ? (
+            <EmptyState
+              icon="agents"
+              title="No tenés agentes activos"
+              text={
+                canCreate
+                  ? "Creá tu primer agente y empezá a automatizar tareas hoy."
+                  : "Elegí un plan para crear y activar agentes."
+              }
+              action={
+                canCreate
+                  ? <ButtonLink href="/agents/new" icon="plus">Crear primer agente</ButtonLink>
+                  : <ButtonLink href="/planes" icon="plans">Elegir plan</ButtonLink>
+              }
+            />
+          ) : (
+            <div className="list">
+              {activeAgents.map((agent) => {
+                const meta = agentMeta(agent.type);
+                const pct = agent.usage_limit > 0
+                  ? Math.round((agent.usage_count / agent.usage_limit) * 100)
+                  : 0;
+                return (
+                  <Link key={agent.id} href={`/agents/${agent.id}`} className="list-item">
+                    <IconBox name={meta.icon} accent={meta.accent} tint={meta.tint} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="strong truncate">{agent.name}</div>
+                      <div className="text-sm muted">{meta.name}</div>
+                    </div>
+                    <div style={{ width: 108 }}>
+                      <div className="cluster-between text-xs muted tnum" style={{ marginBottom: 3 }}>
+                        <span>{fmt(agent.usage_count)}</span>
+                        <span>{fmt(agent.usage_limit)}</span>
+                      </div>
+                      <Progress value={pct} tone={usageTone(pct)} small />
+                    </div>
+                    <Icon name="chevronRight" size={15} style={{ color: "var(--faint)" }} />
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        <div className="stack">
+          {/* Los créditos son la métrica que se mira a diario. Antes estaban
+              enterrados dentro de la card de suscripción, debajo del plan. */}
+          <Card flush>
+            <CardHeader title="Créditos por agente" icon="zap" />
+            <CardBody>
+              {creditBalances.length === 0 ? (
+                <p className="text-sm muted">Sin suscripciones activas.</p>
+              ) : (
+                <>
+                  <div className="cluster-between" style={{ marginBottom: "var(--sp-2)" }}>
+                    <span className="text-sm secondary strong">Total del período</span>
+                    <span className="text-sm muted tnum">{fmt(totalRemaining)} restantes</span>
+                  </div>
+                  <Progress value={creditsPct} tone={usageTone(creditsPct)} />
+
+                  <div className="stack" style={{ gap: "var(--sp-4)", marginTop: "var(--sp-5)" }}>
+                    {creditBalances.map((cb) => {
+                      const meta = agentMeta(cb.agentType);
+                      return (
+                        <div key={cb.agentType}>
+                          <div className="cluster-between" style={{ marginBottom: 5 }}>
+                            <span className="cluster text-sm" style={{ gap: "var(--sp-2)" }}>
+                              <Icon name={meta.icon} size={14} style={{ color: meta.accent }} />
+                              <span style={{ fontWeight: 550 }}>{meta.name}</span>
+                            </span>
+                            <span className="text-xs muted tnum">
+                              {fmt(cb.used)} / {fmt(cb.limit)}
+                            </span>
+                          </div>
+                          <Progress value={cb.percentage} tone={usageTone(cb.percentage)} small />
+                          <div className="cluster-between text-xs" style={{ marginTop: 4 }}>
+                            <span className="faint tnum">
+                              {fmt(cb.remaining)} restantes
+                              {cb.purchasedCredits > 0 && (
+                                <span style={{ color: "var(--brand)" }}> · +{fmt(cb.purchasedCredits)} comprados</span>
+                              )}
+                            </span>
+                            {cb.subscriptionId && (
+                              <button
+                                className="btn-link text-xs"
+                                onClick={() => buyTokens("tokens_10k", cb.subscriptionId)}
+                                disabled={buyingTokens !== null}
+                              >
+                                {buyingTokens === "tokens_10k" ? "Procesando…" : "Comprar +10k"}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <div className="eyebrow" style={{ marginBottom: "var(--sp-3)" }}>Suscripción</div>
+            <div className="cluster-between">
+              <div>
+                <div className="text-sm muted">Plan base</div>
+                <div className="strong" style={{ fontSize: "var(--fs-md)" }}>
+                  {effectiveBase ? PLAN_DISPLAY[effectiveBase.plan] || effectiveBase.plan : "Ninguno"}
+                </div>
+              </div>
+              {effectiveBase && (
+                <Badge tone={pastDueBase ? "warn" : cancellingBase ? "neutral" : "success"}>
+                  {pastDueBase ? "Pago pendiente" : cancellingBase ? "Cancelando" : "Activo"}
+                </Badge>
+              )}
+            </div>
+
+            {(activeAddons.length > 0 || pastDueAddons.length > 0 || cancellingAddons.length > 0) && (
+              <CardSection>
+                <div className="text-sm muted" style={{ marginBottom: "var(--sp-2)" }}>
+                  Agentes independientes
+                </div>
+                <div className="cluster">
+                  {activeAddons.map((a) => (
+                    <Badge key={a.id} tone="brand" icon={agentMeta(a.plan).icon}>
+                      {ADDON_DISPLAY[a.plan] || a.plan}
+                    </Badge>
+                  ))}
+                  {pastDueAddons.map((a) => (
+                    <Badge key={a.id} tone="warn" icon="alert">
+                      {ADDON_DISPLAY[a.plan] || a.plan}
+                    </Badge>
+                  ))}
+                  {cancellingAddons.map((a) => (
+                    <Badge key={a.id} tone="outline">
+                      {ADDON_DISPLAY[a.plan] || a.plan} · cancelando
+                    </Badge>
+                  ))}
+                </div>
+              </CardSection>
+            )}
+
+            <div className="cluster" style={{ marginTop: "var(--sp-4)" }}>
+              <ButtonLink href="/planes" variant="ghost" size="sm">Cambiar plan</ButtonLink>
+              {(account?.status === "active" || account?.status === "past_due") && (
+                <Button variant="subtle" size="sm" icon="creditCard" onClick={openPortal}>
+                  Facturación
+                </Button>
+              )}
+            </div>
+          </Card>
+        </div>
       </div>
     </div>
+  );
+}
+
+function PageHeaderRow({ canCreate }: { canCreate: boolean }) {
+  return (
+    <header className="cluster-between" style={{ alignItems: "flex-start" }}>
+      <div>
+        <h1>Inicio</h1>
+        <p className="muted" style={{ marginTop: 2 }}>
+          Resumen de tu operación y tus agentes.
+        </p>
+      </div>
+      {canCreate && (
+        <ButtonLink href="/agents/new" icon="plus">Crear agente</ButtonLink>
+      )}
+    </header>
   );
 }
