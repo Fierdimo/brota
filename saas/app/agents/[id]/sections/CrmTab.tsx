@@ -77,7 +77,7 @@ export function CrmTab({ agentId, agentType }: { agentId: string; agentType: Age
               style={{
                 fontSize: 13, padding: "8px 16px", borderRadius: 8,
                 background: config.provider === p ? "var(--brand)" : "var(--surface-3)",
-                color: config.provider === p ? "#fff" : "var(--muted)",
+                color: config.provider === p ? "var(--brand-contrast)" : "var(--muted)",
                 textTransform: "capitalize",
               }}
             >

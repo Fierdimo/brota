@@ -155,7 +155,7 @@ export function TestTab({ agentId, agentName }: { agentId: string; agentName: st
             <div style={{
               padding: "8px 12px", borderRadius: 8, fontSize: 13, lineHeight: 1.5,
               background: m.role === "user" ? "var(--brand)" : "var(--surface-2)",
-              color: m.role === "user" ? "#fff" : "var(--text)",
+              color: m.role === "user" ? "var(--brand-contrast)" : "var(--text)",
               whiteSpace: "pre-wrap",
             }}>
               {m.content}

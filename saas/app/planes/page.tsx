@@ -322,27 +322,27 @@ export default function PlanesPage() {
                 padding: isFeatured ? "32px 24px" : "28px 24px",
                 borderRadius: "var(--radius-lg)",
                 opacity: isCancelling ? 0.6 : 1,
-                background: isFeatured ? "var(--text)" : "var(--card)",
-                border: isCurrent ? "2px solid var(--success)" : isFeatured ? "none" : "1px solid var(--line)",
+                background: isFeatured ? "var(--feature-bg)" : "var(--card)",
+                border: isCurrent ? "1px solid var(--success)" : isFeatured ? "1px solid var(--feature-line)" : "1px solid var(--line)",
                 boxShadow: isFeatured ? "var(--shadow-lg)" : "var(--shadow-sm)",
                 transform: isFeatured ? "translateY(-8px)" : "none",
                 transition: "transform 200ms ease, box-shadow 200ms ease",
               }}
             >
               <div style={{ minHeight: 24, marginBottom: 4 }}>
-                {isFeatured && <span className="badge" style={{ background: "var(--brand)", color: "#fff" }}>Más elegido</span>}
+                {isFeatured && <span className="badge" style={{ background: "var(--brand)", color: "var(--brand-contrast)" }}>Más elegido</span>}
                 {isCurrent && <span className="badge" style={{ background: "var(--success-tint)", color: "var(--success)" }}>Tu plan</span>}
                 {isCancelling && <span className="badge" style={{ background: "var(--warn-tint)", color: "var(--warn)" }}>Cancelando</span>}
               </div>
-              <h3 style={{ margin: "4px 0 2px", color: isFeatured ? "#fff" : "var(--text)" }}>{p.name}</h3>
-              <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-0.02em", color: isFeatured ? "#fff" : "var(--text)" }}>
+              <h3 style={{ margin: "4px 0 2px", color: isFeatured ? "var(--feature-text)" : "var(--text)" }}>{p.name}</h3>
+              <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-0.02em", color: isFeatured ? "var(--feature-text)" : "var(--text)" }}>
                 {p.price}
-                <span style={{ fontSize: 14, fontWeight: 500, color: isFeatured ? "rgba(255,255,255,0.65)" : "var(--muted)" }}>{p.period}</span>
+                <span style={{ fontSize: 14, fontWeight: 500, color: isFeatured ? "var(--feature-muted)" : "var(--muted)" }}>{p.period}</span>
               </div>
 
               <ul style={{
                 margin: "16px 0 24px", paddingLeft: 18, fontSize: 13.5, lineHeight: 1.9,
-                color: isFeatured ? "rgba(255,255,255,0.8)" : "var(--text-secondary)",
+                color: isFeatured ? "var(--feature-muted)" : "var(--text-secondary)",
                 flex: 1,
               }}>
                 {p.features.map((f) => (
@@ -371,7 +371,7 @@ export default function PlanesPage() {
               ) : (
                 <button
                   className="btn"
-                  style={isFeatured ? { width: "100%", background: "#fff", color: "var(--text)" } : { width: "100%" }}
+                  style={isFeatured ? { width: "100%", background: "var(--feature-btn-bg)", color: "var(--feature-btn-text)" } : { width: "100%" }}
                   onClick={() => handleChoose(k)}
                   disabled={busy !== null}
                 >

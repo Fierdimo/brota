@@ -75,6 +75,19 @@
   --shadow-xl: 0 24px 56px rgba(16, 20, 28, 0.14), 0 4px 12px rgba(16, 20, 28, 0.05);
   --ring: 0 0 0 3px var(--brand-tint-strong);
 
+  /* ── Destacado ───────────────────────────────────────────────────────────
+     Para el plan recomendado. En claro se invierte (card oscura entre claras);
+     en oscuro invertir daría una card casi blanca que encandila, así que ahí se
+     destaca elevando la superficie y marcando el borde con la marca.
+     Antes esto era `background: var(--text)` con textos `#fff` fijos: en oscuro
+     quedaba blanco sobre blanco y no se leía nada. */
+  --feature-bg: #14161c;
+  --feature-text: #ffffff;
+  --feature-muted: rgba(255, 255, 255, 0.68);
+  --feature-line: transparent;
+  --feature-btn-bg: #ffffff;
+  --feature-btn-text: #14161c;
+
   /* ── Radios ──────────────────────────────────────────────────────────── */
   --radius-xs: 5px;
   --radius-sm: 8px;
@@ -180,6 +193,13 @@
     --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
     --shadow-xl: 0 24px 56px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.36);
     --ring: 0 0 0 3px var(--brand-tint-strong);
+
+    --feature-bg: var(--surface-2);
+    --feature-text: var(--text);
+    --feature-muted: var(--muted);
+    --feature-line: var(--brand);
+    --feature-btn-bg: var(--brand);
+    --feature-btn-text: var(--brand-contrast);
   }
 }
 
@@ -237,6 +257,13 @@
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.44), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
   --shadow-xl: 0 24px 56px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.36);
+
+  --feature-bg: var(--surface-2);
+  --feature-text: var(--text);
+  --feature-muted: var(--muted);
+  --feature-line: var(--brand);
+  --feature-btn-bg: var(--brand);
+  --feature-btn-text: var(--brand-contrast);
 }
 
 /* ==========================================================================

@@ -82,7 +82,7 @@ export default function AdminWhatsAppPage() {
               fontSize: 13,
               fontWeight: 600,
               background: filter === s ? "var(--brand)" : "var(--card)",
-              color: filter === s ? "#fff" : "var(--muted)",
+              color: filter === s ? "var(--brand-contrast)" : "var(--muted)",
               border: `1px solid ${filter === s ? "var(--brand)" : "var(--line)"}`,
               cursor: "pointer",
             }}

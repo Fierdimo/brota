@@ -67,7 +67,9 @@ export function APITab({ agentId, agentType }: { agentId: string; agentType: Age
         setNewKey(data.key.api_key);
         setNewSecret(data.key.api_secret);
         setName("");
-        setPermissions(["send_message"]);
+        // Al primer permiso aplicable al tipo, no a uno de chat fijo: en un
+        // agente de Contenido el servidor rechazaría "send_message".
+        setPermissions(availablePermissions.length ? [availablePermissions[0]] : []);
         loadKeys();
       }
     } catch {
@@ -160,7 +162,7 @@ export function APITab({ agentId, agentType }: { agentId: string; agentType: Age
               style={{
                 fontSize: 12, padding: "6px 12px", borderRadius: 20,
                 background: permissions.includes(perm) ? "var(--brand)" : "transparent",
-                color: permissions.includes(perm) ? "#fff" : "var(--muted)",
+                color: permissions.includes(perm) ? "var(--brand-contrast)" : "var(--muted)",
               }}
             >
               {API_PERMISSION_LABEL[perm].label}

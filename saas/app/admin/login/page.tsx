@@ -130,7 +130,7 @@ export default function AdminLoginPage() {
               width: "100%", padding: "10px 0", borderRadius: 6,
               fontSize: 14, fontWeight: 600,
               background: loading ? "var(--line-strong)" : "var(--brand)",
-              color: "#fff", border: "none", cursor: loading ? "default" : "pointer",
+              color: "var(--brand-contrast)", border: "none", cursor: loading ? "default" : "pointer",
             }}
           >
             {loading ? "Ingresando..." : "Ingresar"}
