@@ -34,43 +34,41 @@ export const PLAN_INFO: Record<
 
 export const ADDON_INFO: Record<
   AddonKey,
-  { name: string; price: string; period: string; icon: string; description: string }
+  { name: string; price: string; period: string; description: string }
 > = {
   support: {
     name: "Soporte",
     price: "$500",
     period: "/mes",
-    icon: "💬",
     description: "Atención al cliente por WhatsApp y web con IA",
   },
   content: {
     name: "Contenido",
     price: "$400",
     period: "/mes",
-    icon: "📝",
     description: "Generación y publicación de contenido para redes",
   },
   research: {
     name: "Research",
     price: "$1,000",
     period: "/entrega",
-    icon: "📊",
     description: "Análisis de mercado y reportes competitivos",
   },
   invoice: {
     name: "Invoice & Pay",
     price: "$600",
     period: "/mes",
-    icon: "💰",
     description: "Facturación y cobros automatizados",
   },
 };
 
 // Agentes incluidos por plan base (solo LeadGen; addons se compran por separado)
-export const PLAN_AGENTS: Record<PlanKey, { icon: string; name: string }[]> = {
-  starter: [{ icon: "🎯", name: "LeadGen" }],
-  growth: [{ icon: "🎯", name: "LeadGen" }],
-  enterprise: [{ icon: "🎯", name: "LeadGen" }],
+// El icono sale de AGENT_META vía ADDON_TO_AGENT: mantenerlo acá duplicaba la
+// identidad visual de cada agente en dos lugares.
+export const PLAN_AGENTS: Record<PlanKey, { name: string }[]> = {
+  starter: [{ name: "LeadGen" }],
+  growth: [{ name: "LeadGen" }],
+  enterprise: [{ name: "LeadGen" }],
 };
 
 // Límite de agentes incluidos en plan base (addons son independientes)

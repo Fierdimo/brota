@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAccount } from "@/lib/account";
 import { getStripe } from "@/lib/stripe";
-import { isAnyPlan, priceIdFor, isPlan } from "@/lib/plans";
+import { isAnyPlan, priceIdFor, isPlan, isAddon, ADDON_TO_AGENT } from "@/lib/plans";
+import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
 import { getSubscriptions } from "@/lib/subscriptions";
 
 export async function POST(req: Request) {
@@ -13,6 +14,17 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const { plan } = await req.json();
+
+  // Addons de tipos marcados como "Próximamente": no se venden. Va antes de
+  // tocar Stripe — el punto es que no exista la sesión de pago, no cancelarla
+  // después. Quien ya tenga una suscripción activa la conserva.
+  if (isAddon(plan) && !isAgentTypeAvailable(ADDON_TO_AGENT[plan])) {
+    return NextResponse.json(
+      { error: `${agentMeta(ADDON_TO_AGENT[plan]).name} todavía no está disponible.` },
+      { status: 400 },
+    );
+  }
+
   if (!isAnyPlan(plan))
     return NextResponse.json({ error: "Plan inválido" }, { status: 400 });
 

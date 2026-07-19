@@ -5,9 +5,11 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
-  PLAN_INFO, ADDON_INFO,
+  PLAN_INFO, ADDON_INFO, ADDON_TO_AGENT,
   type PlanKey, type AddonKey,
 } from "@/lib/plans";
+import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
+import Icon from "@/components/ui/Icon";
 
 type Subscription = {
   id: string;
@@ -185,7 +187,7 @@ export default function PlanesPage() {
                     display: "flex", alignItems: "center", gap: 6,
                     padding: "4px 10px", background: "var(--surface-3)", borderRadius: 6, fontSize: 13,
                   }}>
-                    <span>{ADDON_INFO[a.plan as AddonKey]?.icon}</span>
+                    <Icon name={agentMeta(ADDON_TO_AGENT[a.plan as AddonKey]).icon} size={14} />
                     <span>{ADDON_INFO[a.plan as AddonKey]?.name || a.plan}</span>
                     {a.cancel_at_period_end ? (
                       <span style={{ color: "var(--warn)", fontSize: 11 }}>(cancelando)</span>
@@ -243,7 +245,10 @@ export default function PlanesPage() {
                   return (
                     <div key={a.id}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                        <span style={{ fontSize: 12 }}>{info?.icon} {info?.name || a.plan}</span>
+                        <span className="cluster" style={{ fontSize: 12, gap: 5 }}>
+                          <Icon name={agentMeta(ADDON_TO_AGENT[a.plan as AddonKey]).icon} size={13} />
+                          {info?.name || a.plan}
+                        </span>
                         <span style={{ fontSize: 12, color: "var(--muted)" }}>
                           {a.credits_used.toLocaleString()} / {a.credits_limit.toLocaleString()}
                         </span>
@@ -388,6 +393,7 @@ export default function PlanesPage() {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 20 }}>
         {addonKeys.map((k) => {
           const a = ADDON_INFO[k];
+          const comingSoon = !isAgentTypeAvailable(ADDON_TO_AGENT[k]);
           const isCurrent = activeAddons.some((s) => s.plan === k && !s.cancel_at_period_end);
           const isCancelling = activeAddons.some((s) => s.plan === k && s.cancel_at_period_end);
           const sub = activeAddons.find((s) => s.plan === k);
@@ -398,26 +404,30 @@ export default function PlanesPage() {
               style={{
                 padding: 24,
                 borderRadius: "var(--radius-lg)",
-                opacity: isCurrent ? 1 : isCancelling ? 0.6 : 1,
+                opacity: comingSoon ? 0.62 : isCurrent ? 1 : isCancelling ? 0.6 : 1,
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                 <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
-                  <span style={{
-                    fontSize: 22, width: 44, height: 44, borderRadius: "var(--radius-md)",
-                    background: "var(--brand-tint)", display: "flex", alignItems: "center",
-                    justifyContent: "center", flexShrink: 0,
+                  <span className="icon-box icon-box-lg" style={{
+                    background: agentMeta(ADDON_TO_AGENT[k]).tint,
+                    color: agentMeta(ADDON_TO_AGENT[k]).accent,
                   }}>
-                    {a.icon}
+                    <Icon name={agentMeta(ADDON_TO_AGENT[k]).icon} size={20} />
                   </span>
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: 16 }}>{a.name}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ fontWeight: 600, fontSize: 16 }}>{a.name}</span>
+                      {comingSoon && <span className="badge badge-outline">Próximamente</span>}
+                    </div>
                     <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{a.description}</div>
                   </div>
                 </div>
-                <div style={{ fontSize: 20, fontWeight: 700, whiteSpace: "nowrap", letterSpacing: "-0.01em" }}>
-                  {a.price}<span style={{ fontSize: 12, fontWeight: 500, color: "var(--muted)" }}>{a.period}</span>
-                </div>
+                {!comingSoon && (
+                  <div style={{ fontSize: 20, fontWeight: 700, whiteSpace: "nowrap", letterSpacing: "-0.01em" }}>
+                    {a.price}<span style={{ fontSize: 12, fontWeight: 500, color: "var(--muted)" }}>{a.period}</span>
+                  </div>
+                )}
               </div>
 
               <div style={{ marginTop: 16 }}>
@@ -453,6 +463,10 @@ export default function PlanesPage() {
                       Cancelar
                     </button>
                   </div>
+                ) : comingSoon ? (
+                  <button className="btn btn-ghost" style={{ width: "100%" }} disabled>
+                    Próximamente
+                  </button>
                 ) : (
                   <button
                     className="btn"

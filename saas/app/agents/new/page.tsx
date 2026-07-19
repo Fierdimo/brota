@@ -183,7 +183,10 @@ export default function NewAgentPage() {
             {AGENT_TYPES.map((type) => {
               const meta = agentMeta(type);
               const isSelected = selectedType === type;
-              const hasAccess = hasAccessToType(type);
+              // "Próximamente" gana sobre la falta de suscripción: no tiene
+              // sentido mandar a contratar un addon que no se puede comprar.
+              const comingSoon = !meta.available;
+              const hasAccess = !comingSoon && hasAccessToType(type);
 
               return (
                 <button
@@ -196,7 +199,10 @@ export default function NewAgentPage() {
                   <IconBox name={meta.icon} accent={meta.accent} tint={meta.tint} size="lg" />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="cluster-between">
-                      <span className="strong" style={{ fontSize: "var(--fs-md)" }}>{meta.name}</span>
+                      <span className="cluster" style={{ gap: "var(--sp-2)" }}>
+                        <span className="strong" style={{ fontSize: "var(--fs-md)" }}>{meta.name}</span>
+                        {comingSoon && <Badge tone="outline" icon="clock">Próximamente</Badge>}
+                      </span>
                       {isSelected && <Icon name="checkCircle" size={17} style={{ color: "var(--brand)" }} />}
                     </div>
                     <div className="text-sm muted">{meta.description}</div>
@@ -210,7 +216,7 @@ export default function NewAgentPage() {
                       ))}
                     </ul>
 
-                    {!hasAccess && (
+                    {!hasAccess && !comingSoon && (
                       <div style={{ marginTop: "var(--sp-3)" }}>
                         <Badge tone="warn" icon="alert">{getMissingPlanLabel(type)}</Badge>
                       </div>

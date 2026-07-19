@@ -9,6 +9,7 @@ import {
 } from "@/lib/agents";
 import { getAccount } from "@/lib/account";
 import { getUncustomizedAgentIds } from "@/lib/prompts";
+import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
 import { checkBasePlanAccess, checkAddonAccess } from "@/lib/subscriptions";
 
 // Mapeo agente → addon requerido (null = requiere plan base)
@@ -63,6 +64,16 @@ export async function POST(req: Request) {
   const validTypes: AgentType[] = ["leadgen", "support", "content", "research", "invoice"];
   if (!validTypes.includes(type)) {
     return NextResponse.json({ error: "Tipo de agente inválido" }, { status: 400 });
+  }
+
+  // Tipos marcados como "Próximamente": no se crean nuevos. Los que ya existan
+  // siguen funcionando — despublicar un producto no es motivo para romperle la
+  // cuenta a quien ya lo tenía.
+  if (!isAgentTypeAvailable(type)) {
+    return NextResponse.json(
+      { error: `El agente ${agentMeta(type).name} todavía no está disponible.`, required: "coming_soon" },
+      { status: 400 },
+    );
   }
 
   // ── Verificar acceso al tipo de agente ─────────────────────────
