@@ -9,6 +9,8 @@ import { deliverLead } from "@/lib/delivery";
 import { getNicheMemory, saveStrategy, recordExtraction } from "@/lib/memory";
 import { buildKnowledgeContext } from "@/lib/knowledge/inject";
 import { getAccount, checkAccess, incrementUsage } from "@/lib/account";
+import { getCreditBalance, deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
+import { newUsage, totalTokens } from "@/lib/ai/llm";
 
 export async function POST(req: Request) {
   const supabase = await createClient();
@@ -19,6 +21,22 @@ export async function POST(req: Request) {
   if (!access.allowed) {
     return NextResponse.json(
       { error: "limit", reason: access.reason, account: access.account },
+      { status: 402 },
+    );
+  }
+
+  // LeadGen usa el mismo sistema de créditos que el resto de los agentes. Antes
+  // llevaba su propia contabilidad en `accounts.usage_count`, que el dashboard no
+  // muestra: extraías leads, gastabas LLM de verdad, y la barra de créditos de
+  // LeadGen seguía en cero.
+  const balance = await getCreditBalance(user.id, "leadgen");
+  if (balance.limit > 0 && balance.remaining < CREDIT_COSTS.llm_simple) {
+    return NextResponse.json(
+      {
+        error: "credits",
+        reason: `Sin créditos suficientes para analizar leads. Usados: ${balance.used}/${balance.limit}.`,
+        balance,
+      },
       { status: 402 },
     );
   }
@@ -62,6 +80,7 @@ export async function POST(req: Request) {
   const knowledgeContext = await buildKnowledgeContext(user.id, { areaId: area.id });
 
   // 4. Analizar con IA (contextualizado al área + documentos del usuario)
+  const usage = newUsage();
   const analyzed = await analyzeLeads(
     leads,
     {
@@ -71,6 +90,8 @@ export async function POST(req: Request) {
       objective: area.objective,
     },
     knowledgeContext,
+    3,
+    usage,
   );
 
   // 5. Filtrar solo efectivos (fit_score >= threshold)
@@ -145,7 +166,22 @@ export async function POST(req: Request) {
   // 9. Registrar en memoria del nicho
   await recordExtraction(area.business_type, leads.length, effective.length);
 
-  // 10. Incrementar uso
+  // 10. Cobrar créditos por lo realmente analizado
+  //
+  // Se cobra por análisis y no por extracción: antes `incrementUsage` sumaba 1
+  // por corrida, así que analizar 1 lead y analizar 15 costaba lo mismo. Cada
+  // análisis es una llamada al LLM acotada, y se aplica la misma regla que usa
+  // runAgent para el resto de los agentes.
+  const perLead = totalTokens(usage) / Math.max(analyzed.length, 1);
+  const creditsUsed = analyzed.length * (
+    perLead <= 2000 ? CREDIT_COSTS.llm_simple : CREDIT_COSTS.llm_complex
+  );
+  const deduction = analyzed.length > 0
+    ? await deductCredits(user.id, creditsUsed, "leadgen")
+    : { remaining: balance.remaining };
+
+  // Se mantiene el contador legacy: alimenta el gate de `checkAccess` y el
+  // límite de leads por corrida hasta que ese camino también se unifique.
   await incrementUsage(user.id);
 
   const account = await getAccount(user.id);
@@ -156,5 +192,10 @@ export async function POST(req: Request) {
     total_effective: effective.length,
     leads: saved,
     account,
+    usage: {
+      tokens: totalTokens(usage),
+      credits_used: analyzed.length > 0 ? creditsUsed : 0,
+      credits_remaining: deduction.remaining,
+    },
   });
 }

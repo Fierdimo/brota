@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
 import { checkAccess, incrementUsage, getAccount } from "@/lib/account";
+import { getCreditBalance, deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
+import { newUsage, totalTokens } from "@/lib/ai/llm";
 import { getAreas } from "@/lib/area";
 import { extractLeads } from "@/lib/extract";
 import { analyzeLeads } from "@/lib/ai/analyze";
@@ -17,6 +19,16 @@ export async function POST(req: Request) {
   if (!access.allowed) {
     return NextResponse.json(
       { error: "limit", reason: access.reason, account: access.account },
+      { status: 402 },
+    );
+  }
+
+  // Mismo cobro que /api/extract: este endpoint también manda leads al LLM, y
+  // sin esto quedaba una vía sin facturar para el mismo trabajo.
+  const balance = await getCreditBalance(user.id, "leadgen");
+  if (balance.limit > 0 && balance.remaining < CREDIT_COSTS.llm_simple) {
+    return NextResponse.json(
+      { error: "credits", reason: "Sin créditos suficientes para analizar leads.", balance },
       { status: 402 },
     );
   }
@@ -47,12 +59,19 @@ export async function POST(req: Request) {
   }
 
   // Analizar con contexto del área si existe
-  const analyzed = await analyzeLeads(leads, {
-    business_type: area?.business_type || giro,
-    business_name: area?.business_name || "",
-    description: area?.description || `Negocios de ${giro} en ${ciudad}`,
-    objective: area?.objective || "captar_clientes",
-  });
+  const usage = newUsage();
+  const analyzed = await analyzeLeads(
+    leads,
+    {
+      business_type: area?.business_type || giro,
+      business_name: area?.business_name || "",
+      description: area?.description || `Negocios de ${giro} en ${ciudad}`,
+      objective: area?.objective || "captar_clientes",
+    },
+    undefined,
+    3,
+    usage,
+  );
 
   // Guardar leads efectivos (fit >= 50 para captura general)
   const effective = analyzed.filter((l) => l.fit_score >= (area?.fit_threshold || 50));
@@ -117,6 +136,14 @@ export async function POST(req: Request) {
     }
   }
 
+  const perLead = totalTokens(usage) / Math.max(analyzed.length, 1);
+  const creditsUsed = analyzed.length * (
+    perLead <= 2000 ? CREDIT_COSTS.llm_simple : CREDIT_COSTS.llm_complex
+  );
+  const deduction = analyzed.length > 0
+    ? await deductCredits(user.id, creditsUsed, "leadgen")
+    : { remaining: balance.remaining };
+
   await incrementUsage(user.id);
   const updatedAccount = await getAccount(user.id);
 
@@ -124,5 +151,10 @@ export async function POST(req: Request) {
     results: analyzed,
     effective_count: effective.length,
     account: updatedAccount,
+    usage: {
+      tokens: totalTokens(usage),
+      credits_used: analyzed.length > 0 ? creditsUsed : 0,
+      credits_remaining: deduction.remaining,
+    },
   });
 }

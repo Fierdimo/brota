@@ -1,10 +1,5 @@
-import OpenAI from "openai";
 import type { Lead } from "@/lib/extract/types";
-
-const client = new OpenAI({
-  apiKey: process.env.MOONSHOT_API_KEY,
-  baseURL: process.env.MOONSHOT_BASE_URL || "https://api.moonshot.cn/v1",
-});
+import { callLLM, parseJsonResponse, type UsageAccumulator } from "@/lib/ai/llm";
 
 export type Analysis = Lead & {
   fit_score: number;
@@ -85,22 +80,23 @@ export async function analyzeLead(
     objective: string;
   },
   knowledgeContext?: string,
+  usage?: UsageAccumulator,
 ): Promise<Analysis> {
-  const response = await client.chat.completions.create({
+  // Pasa por el caller compartido y no por el SDK directo: así los tokens de
+  // cada análisis entran en el acumulador del que sale el cobro de créditos.
+  // Yendo por su cuenta, LeadGen gastaba LLM sin que nada lo registrara.
+  const result = await callLLM({
     model: process.env.LEADGEN_MODEL || "moonshot-v1-8k",
-    max_tokens: 1500,
-    response_format: { type: "json_object" },
-    messages: [
-      { role: "system", content: systemPrompt(area, knowledgeContext) },
-      {
-        role: "user",
-        content: `Analiza este prospecto:\n\n${leadToText(lead)}`,
-      },
-    ],
+    system: systemPrompt(area, knowledgeContext),
+    user: `Analiza este prospecto:\n\n${leadToText(lead)}`,
+    temperature: 0.3,
+    maxTokens: 1500,
+    usage,
   });
 
-  const text = response.choices[0]?.message?.content ?? "{}";
-  return { ...lead, ...JSON.parse(text) };
+  const parsed = parseJsonResponse<Partial<Analysis>>(result.text);
+  if (!parsed) throw new Error(`Respuesta no parseable para "${lead.nombre}"`);
+  return { ...lead, ...parsed } as Analysis;
 }
 
 export async function analyzeLeads(
@@ -113,12 +109,13 @@ export async function analyzeLeads(
   },
   knowledgeContext?: string,
   concurrency = 3,
+  usage?: UsageAccumulator,
 ): Promise<Analysis[]> {
   const out: Analysis[] = [];
   for (let i = 0; i < leads.length; i += concurrency) {
     const batch = leads.slice(i, i + concurrency);
     const settled = await Promise.allSettled(
-      batch.map((l) => analyzeLead(l, area, knowledgeContext)),
+      batch.map((l) => analyzeLead(l, area, knowledgeContext, usage)),
     );
     for (const s of settled) {
       if (s.status === "fulfilled") out.push(s.value);
