@@ -6,9 +6,8 @@ import {
   Card, CardHeader, CardBody, Button, ButtonLink, Badge, Banner, Progress,
   IconBox, Icon, Tabs, StatusDot, PageSkeleton, EmptyState,
 } from "@/components/ui";
-import { agentMeta, usageTone } from "@/lib/agent-meta";
+import { agentMeta, usageTone, agentCan } from "@/lib/agent-meta";
 import type { Agent, UsageStats, CreditBalance } from "./types";
-import { HIDE_CONVERSATIONS } from "./types";
 
 import { SupportConfig, ContentConfig, ResearchConfig, InvoiceConfig, LeadGenConfig } from "./sections/ConfigForms";
 import { PromptTab } from "./sections/PromptTab";
@@ -33,9 +32,13 @@ import Link from "next/link";
  *
  * El agrupamiento sigue la pregunta que trae al usuario a la página:
  *   Comportamiento — qué sabe y cómo responde el agente
- *   Canales        — por dónde habla y con qué sistemas se conecta
+ *   Integraciones  — con qué sistemas se conecta
  *   Actividad      — qué produjo (conversaciones, tickets, contenido)
  *   Probar         — verificarlo antes de mandarlo a producción
+ *
+ * Qué paneles aplican a cada tipo sale de `agentCan()` (lib/agent-meta.ts).
+ * Una sección sin paneles no dibuja su tab: un agente de Contenido no tiene
+ * por qué ver "Canales de mensajería" ni un chat de prueba.
  */
 
 type Section = "behavior" | "channels" | "activity" | "test";
@@ -129,16 +132,26 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   const meta = agentMeta(agent.type);
-  const showConversations = !HIDE_CONVERSATIONS.includes(agent.type);
-  const showTickets = agent.type === "support";
-  const showContent = agent.type === "content";
+  const can = (c: Parameters<typeof agentCan>[1]) => agentCan(agent.type, c);
+
+  const showMessaging = can("messaging");
+  const showCrm = can("crm");
+  const showCalendar = can("calendar");
+  const showConversations = can("conversations");
+  const showTickets = can("tickets");
+  const showContent = can("contentPieces");
+  const showChatTest = can("chatTest");
+
+  // La sección de integraciones existe siempre porque la API es una superficie
+  // genérica y además guarda claves ya emitidas: esconderla dejaría
+  // credenciales huérfanas, sin pantalla donde revocarlas.
   const hasActivity = showConversations || showTickets || showContent;
 
   const sections = [
     { key: "behavior" as Section, label: "Comportamiento", icon: "sparkles" as const },
-    { key: "channels" as Section, label: "Canales", icon: "plug" as const },
+    { key: "channels" as Section, label: "Integraciones", icon: "plug" as const },
     ...(hasActivity ? [{ key: "activity" as Section, label: "Actividad", icon: "inbox" as const }] : []),
-    { key: "test" as Section, label: "Probar", icon: "play" as const },
+    ...(showChatTest ? [{ key: "test" as Section, label: "Probar", icon: "play" as const }] : []),
   ];
 
   const creditPct = creditBalance?.percentage ?? 0;
@@ -293,24 +306,30 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
 
           {section === "channels" && (
             <div className="stack-lg">
-              <Card flush>
-                <CardHeader
-                  title="Canales de mensajería"
-                  subtitle="Por dónde le escriben tus clientes."
-                  icon="messageSquare"
-                />
-                <CardBody><ChannelsTab agentId={id} /></CardBody>
-              </Card>
+              {showMessaging && (
+                <Card flush>
+                  <CardHeader
+                    title="Canales de mensajería"
+                    subtitle="Por dónde le escriben tus clientes."
+                    icon="messageSquare"
+                  />
+                  <CardBody><ChannelsTab agentId={id} /></CardBody>
+                </Card>
+              )}
 
-              <Card flush>
-                <CardHeader title="CRM" subtitle="Dónde se registran los contactos." icon="users" />
-                <CardBody><CrmTab agentId={id} agentType={agent.type} /></CardBody>
-              </Card>
+              {showCrm && (
+                <Card flush>
+                  <CardHeader title="CRM" subtitle="Dónde se registran los contactos." icon="users" />
+                  <CardBody><CrmTab agentId={id} agentType={agent.type} /></CardBody>
+                </Card>
+              )}
 
-              <Card flush>
-                <CardHeader title="Google Calendar" subtitle="Agendado automático de citas." icon="calendar" />
-                <CardBody><CalendarTab agentId={id} agentType={agent.type} /></CardBody>
-              </Card>
+              {showCalendar && (
+                <Card flush>
+                  <CardHeader title="Google Calendar" subtitle="Agendado automático de citas." icon="calendar" />
+                  <CardBody><CalendarTab agentId={id} agentType={agent.type} /></CardBody>
+                </Card>
+              )}
 
               <Card flush>
                 <CardHeader title="API" subtitle="Integrá el agente en tus propios sistemas." icon="code" />

@@ -72,9 +72,6 @@ export type TestUsage = {
   creditsRemaining: number;
 };
 
-/** Agentes que no muestran conversaciones: no conversan con nadie. */
-export const HIDE_CONVERSATIONS: AgentType[] = ["leadgen", "research"];
-
 /**
  * Los inputs ya toman su estilo de globals.css. Se mantiene el objeto vacío
  * porque las secciones lo esparcen en decenas de lugares (`{...INPUT_STYLE}`)

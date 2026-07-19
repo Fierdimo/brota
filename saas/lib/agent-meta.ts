@@ -72,6 +72,65 @@ export function agentMeta(type: string): AgentMeta {
   };
 }
 
+/* ── Capacidades por tipo de agente ──────────────────────────────────────── */
+
+/**
+ * Qué paneles tiene sentido mostrarle a cada tipo de agente.
+ *
+ * Antes el detalle mostraba los mismos once paneles para todos y el filtrado
+ * por tipo vivía adentro de cada uno, a medias: un agente de Contenido —que
+ * genera posts y videos— ofrecía conectar WhatsApp, sincronizar un CRM y
+ * agendar citas en Google Calendar. Peor todavía, "activar sync CRM" no
+ * mostraba nada que sincronizar, porque los checkboxes estaban gateados a
+ * leadgen y support.
+ *
+ * Declararlo acá arriba, en vez de esconderlo dentro de cada panel, hace que
+ * agregar un tipo de agente obligue a decidir qué necesita.
+ */
+export type AgentCapability =
+  | "messaging"      // WhatsApp / Telegram / Web / Email
+  | "crm"
+  | "calendar"
+  | "conversations"
+  | "tickets"
+  | "contentPieces"
+  | "chatTest";      // el chat de prueba: solo sirve si el agente conversa
+
+/**
+ * Cada entrada está atada a lo que el runtime realmente ejecuta, no a lo que
+ * suena razonable:
+ *
+ * - `crm` → en `lib/runtime.ts`, el push de contactos corre solo si
+ *   `type === "leadgen"`, y el de tickets solo cuando se crea un ticket (o sea,
+ *   support). Para cualquier otro tipo, activar "sync CRM" no dispara nada.
+ * - `calendar` → no está gateado por tipo, pero `extractCalendarState()` lee la
+ *   conversación: sin conversación no hay nada de dónde sacar fecha ni motivo.
+ * - `chatTest` → el chat de prueba recorre el mismo camino que producción, así
+ *   que solo dice algo en agentes que conversan.
+ */
+const CAPABILITIES: Record<AgentType, AgentCapability[]> = {
+  // Extrae negocios y arma pipeline. No conversa: empuja contactos al CRM.
+  leadgen: ["crm"],
+
+  // El único que hace el recorrido completo: conversa, escala a ticket y agenda.
+  support: ["messaging", "crm", "calendar", "conversations", "tickets", "chatTest"],
+
+  // Produce piezas por el wizard (libreto → plataformas → video). No conversa
+  // con clientes, no tiene contactos que sincronizar ni citas que agendar.
+  content: ["contentPieces"],
+
+  // Entrega reportes; tampoco conversa.
+  research: [],
+
+  // Manda recordatorios de cobro y responde sobre facturas. Sin CRM: el runtime
+  // no sincroniza nada para este tipo.
+  invoice: ["messaging", "calendar", "conversations", "chatTest"],
+};
+
+export function agentCan(type: AgentType, cap: AgentCapability): boolean {
+  return (CAPABILITIES[type] ?? []).includes(cap);
+}
+
 export const STATUS_META: Record<AgentStatus, { label: string; dot: string; badge: string }> = {
   active: { label: "Activo", dot: "dot-active", badge: "badge-success" },
   paused: { label: "Pausado", dot: "dot-paused", badge: "badge-warn" },
