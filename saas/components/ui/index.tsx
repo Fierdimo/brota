@@ -7,6 +7,9 @@
  * clases y estructura.
  */
 
+"use client";
+
+import { useEffect } from "react";
 import Link from "next/link";
 import Icon, { type IconName } from "./Icon";
 
@@ -473,6 +476,62 @@ export function PageHeader({
         {action && <div className="cluster" style={{ flexWrap: "nowrap" }}>{action}</div>}
       </div>
     </header>
+  );
+}
+
+/* ── Drawer ───────────────────────────────────────────────────────────── */
+
+/**
+ * Panel lateral para configuración que se toca una vez y después casi nunca.
+ *
+ * Cierra con Escape y con click en el fondo: un panel modal del que solo se
+ * sale por la X es de las cosas que más rápido se sienten mal hechas.
+ */
+export function Drawer({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    // Sin esto el fondo scrollea detrás del panel y se pierde la posición.
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <>
+      <div className="drawer-scrim" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="drawer-head">
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ fontSize: "var(--fs-lg)" }}>{title}</h2>
+            {subtitle && <p className="text-sm muted">{subtitle}</p>}
+          </div>
+          <IconButton name="x" label="Cerrar" onClick={onClose} />
+        </div>
+        <div className="drawer-body">{children}</div>
+        {footer && <div className="drawer-foot">{footer}</div>}
+      </aside>
+    </>
   );
 }
 

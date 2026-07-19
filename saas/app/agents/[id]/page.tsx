@@ -4,7 +4,7 @@ import { useState, useEffect, use } from "react";
 import { useRouter } from "next/navigation";
 import {
   Card, CardHeader, CardBody, Button, ButtonLink, Badge, Banner, Progress,
-  IconBox, Icon, Tabs, StatusDot, PageSkeleton, EmptyState,
+  IconBox, Icon, Tabs, StatusDot, PageSkeleton, EmptyState, Drawer,
 } from "@/components/ui";
 import { agentMeta, usageTone, agentCan } from "@/lib/agent-meta";
 import type { Agent, UsageStats, CreditBalance } from "./types";
@@ -58,6 +58,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   const [section, setSection] = useState<Section>("behavior");
   const [usageStats, setUsageStats] = useState<UsageStats | null>(null);
   const [creditBalance, setCreditBalance] = useState<CreditBalance | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   async function load() {
     try {
@@ -94,8 +95,12 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, config }),
       });
-      if (res.ok) setMessage("Guardado correctamente");
-      else {
+      if (res.ok) {
+        setMessage("Guardado correctamente");
+        // Sincronizar el agente local: de lo contrario `configDirty` sigue en
+        // true y el aviso de "cambios sin guardar" queda pegado tras guardar.
+        setAgent((prev) => (prev ? { ...prev, name, config } : prev));
+      } else {
         const data = await res.json();
         setMessage(data.error || "Error al guardar");
       }
@@ -145,7 +150,8 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   // La sección de integraciones existe siempre porque la API es una superficie
   // genérica y además guarda claves ya emitidas: esconderla dejaría
   // credenciales huérfanas, sin pantalla donde revocarlas.
-  const hasActivity = showConversations || showTickets || showContent;
+  const activityPanels = [showConversations, showTickets, showContent].filter(Boolean).length;
+  const hasActivity = activityPanels > 0;
 
   const sections = [
     { key: "behavior" as Section, label: "Comportamiento", icon: "sparkles" as const },
@@ -153,6 +159,20 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
     ...(hasActivity ? [{ key: "activity" as Section, label: "Actividad", icon: "inbox" as const }] : []),
     ...(showChatTest ? [{ key: "test" as Section, label: "Probar", icon: "play" as const }] : []),
   ];
+
+  // Agentes cuyo valor es un entregable concreto: el flujo va primero y la
+  // configuración pasa a un panel. Hoy solo Contenido; Soporte no entra porque
+  // ahí configurar y atender conversaciones sí son tareas distintas.
+  const workflowFirst = showContent;
+
+  // El wizard usa la config GUARDADA: `generateDraft` la lee de la base, así que
+  // ofrecer plataformas recién tipeadas y todavía sin guardar generaría el
+  // libreto con un tono y unos temas distintos de los que muestra la pantalla.
+  const savedPlatforms = ((agent.config?.platforms as string[]) ?? []);
+
+  // Hay ediciones en pantalla que todavía no se guardaron: el agente va a
+  // generar con lo viejo hasta que se apriete Guardar.
+  const configDirty = JSON.stringify(agent.config ?? {}) !== JSON.stringify(config);
 
   const creditPct = creditBalance?.percentage ?? 0;
 
@@ -198,9 +218,6 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
               loading={toggling}
             >
               {agent.status === "active" ? "Pausar" : "Activar"}
-            </Button>
-            <Button icon="check" onClick={handleSave} loading={saving}>
-              Guardar
             </Button>
           </div>
         </div>
@@ -253,11 +270,30 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
         </Card>
       )}
 
-      {/* ── Secciones ───────────────────────────────────────────────────── */}
+      {/* ── Flujo principal, para agentes cuyo valor es un entregable ─────
+          El agente de Contenido existe para producir piezas. Con la config
+          repartida en tabs al mismo nivel, lo que se hace todos los días
+          quedaba escondido detrás de lo que se configura una vez — y el wizard
+          dependía de plataformas elegidas en otra pantalla, sin decirlo. */}
+      {workflowFirst ? (
+        <div className="stack-lg">
+          <ConfigStrip config={agent.config ?? {}} dirty={configDirty} onEdit={() => setSettingsOpen(true)} />
+          <ContentPiecesTab agentId={id} platforms={savedPlatforms} />
+        </div>
+      ) : (
       <div>
-        <Tabs tabs={sections} active={section} onChange={setSection} />
+        <div className="tabbar">
+          <Tabs tabs={sections} active={section} onChange={setSection} />
+          {section === "behavior" && (
+            <div className="tabbar-actions">
+              <Button size="sm" icon="check" onClick={handleSave} loading={saving}>
+                Guardar
+              </Button>
+            </div>
+          )}
+        </div>
 
-        <div style={{ marginTop: "var(--sp-5)" }}>
+        <div>
           {section === "behavior" && (
             <div className="stack-lg">
               <Card flush>
@@ -272,11 +308,6 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                   {agent.type === "content" && <ContentConfig config={config} onChange={setConfig} />}
                   {agent.type === "research" && <ResearchConfig config={config} onChange={setConfig} />}
                   {agent.type === "invoice" && <InvoiceConfig config={config} onChange={setConfig} />}
-                  <div className="cluster" style={{ marginTop: "var(--sp-5)" }}>
-                    <Button icon="check" onClick={handleSave} loading={saving}>
-                      Guardar cambios
-                    </Button>
-                  </div>
                 </CardBody>
               </Card>
 
@@ -341,24 +372,19 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
           {section === "activity" && (
             <div className="stack-lg">
               {showConversations && (
-                <Card flush>
-                  <CardHeader title="Conversaciones" subtitle="Historial por canal." icon="messageSquare" />
-                  <CardBody><ConversationsTab agentId={id} /></CardBody>
-                </Card>
+                <Panel single={activityPanels === 1} title="Conversaciones" subtitle="Historial por canal." icon="messageSquare">
+                  <ConversationsTab agentId={id} />
+                </Panel>
               )}
               {showTickets && (
-                <Card flush>
-                  <CardHeader title="Tickets de soporte" subtitle="Casos derivados a atención humana." icon="tickets" />
-                  <CardBody><TicketsTab agentId={id} /></CardBody>
-                </Card>
+                <Panel single={activityPanels === 1} title="Tickets de soporte" subtitle="Casos derivados a atención humana." icon="tickets">
+                  <TicketsTab agentId={id} />
+                </Panel>
               )}
               {showContent && (
-                <Card flush>
-                  <CardHeader title="Piezas de contenido" subtitle="Libretos y videos generados." icon="content" />
-                  <CardBody>
-                    <ContentPiecesTab agentId={id} platforms={(config.platforms as string[]) || []} />
-                  </CardBody>
-                </Card>
+                <Panel single={activityPanels === 1} title="Piezas de contenido" subtitle="Libretos y videos generados." icon="content">
+                  <ContentPiecesTab agentId={id} platforms={(config.platforms as string[]) || []} />
+                </Panel>
               )}
             </div>
           )}
@@ -375,7 +401,126 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
           )}
         </div>
       </div>
+      )}
+
+      {/* ── Ajustes en panel lateral (solo en modo flujo) ────────────────── */}
+      {workflowFirst && (
+        <Drawer
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          title="Ajustes del agente"
+          subtitle="Definen la voz y el alcance de todo lo que genere."
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setSettingsOpen(false)}>Cerrar</Button>
+              <Button icon="check" onClick={handleSave} loading={saving}>Guardar</Button>
+            </>
+          }
+        >
+          <Card flush>
+            <CardHeader title="Configuración" subtitle="Temas, tono y plataformas." icon="settings" />
+            <CardBody><ContentConfig config={config} onChange={setConfig} /></CardBody>
+          </Card>
+
+          <Card flush>
+            <CardHeader title="Prompt" subtitle="Lo propio de tu negocio y tu nicho." icon="sparkles" />
+            <CardBody>
+              <PromptTab agentId={id} agentType={agent.type} config={config} onConfigChange={setConfig} />
+            </CardBody>
+          </Card>
+
+          <Card flush>
+            <CardHeader title="Documentos" subtitle="Material de referencia." icon="knowledge" />
+            <CardBody><DocumentsTab agentId={id} /></CardBody>
+          </Card>
+
+          <Card flush>
+            <CardHeader title="API" subtitle="Generá piezas desde tus sistemas." icon="code" />
+            <CardBody><APITab agentId={id} agentType={agent.type} /></CardBody>
+          </Card>
+        </Drawer>
+      )}
     </div>
+  );
+}
+
+/**
+ * Qué configuración va a usar el agente al generar, mostrada donde se genera.
+ *
+ * La config vive en el panel de ajustes; sin esto no había forma de saber con
+ * qué tono ni hacia qué plataformas iba a salir la pieza. Peor: si no había
+ * plataformas elegidas, el wizard recién lo avisaba en el paso 3 de 4 — después
+ * de haber cobrado los créditos del libreto.
+ */
+function ConfigStrip({
+  config,
+  dirty,
+  onEdit,
+}: {
+  config: Record<string, unknown>;
+  dirty: boolean;
+  onEdit: () => void;
+}) {
+  const topics = Array.isArray(config.topics) ? (config.topics as string[]).filter(Boolean) : [];
+  const platforms = Array.isArray(config.platforms) ? (config.platforms as string[]) : [];
+  const tone = (config.tone as string) || "profesional";
+
+  return (
+    <div className="config-strip">
+      <span className="config-chip">
+        <Icon name="sparkles" size={14} />
+        Tono <strong style={{ fontWeight: 600, textTransform: "capitalize" }}>{tone}</strong>
+      </span>
+
+      <span className={`config-chip ${platforms.length === 0 ? "is-missing" : ""}`}>
+        <Icon name={platforms.length === 0 ? "alert" : "send"} size={14} />
+        {platforms.length > 0
+          ? platforms.map((p) => p[0].toUpperCase() + p.slice(1)).join(", ")
+          : "Sin plataformas — elegí al menos una para poder publicar"}
+      </span>
+
+      {topics.length > 0 && (
+        <span className="config-chip">
+          <Icon name="content" size={14} />
+          {topics.length} tema{topics.length > 1 ? "s" : ""}
+        </span>
+      )}
+
+      {dirty && (
+        <span className="config-chip is-missing">
+          <Icon name="alert" size={14} />
+          Cambios sin guardar
+        </span>
+      )}
+
+      <span className="spacer" />
+      <Button variant="ghost" size="sm" icon="settings" onClick={onEdit}>
+        Ajustes
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Un panel dentro de una sección. Cuando es el único, no dibuja el marco de
+ * card: la tab ya lo nombra y el header repetía el mismo texto alrededor de,
+ * a veces, un solo botón.
+ */
+function Panel({
+  single, title, subtitle, icon, children,
+}: {
+  single: boolean;
+  title: string;
+  subtitle: string;
+  icon: React.ComponentProps<typeof CardHeader>["icon"];
+  children: React.ReactNode;
+}) {
+  if (single) return <>{children}</>;
+  return (
+    <Card flush>
+      <CardHeader title={title} subtitle={subtitle} icon={icon} />
+      <CardBody>{children}</CardBody>
+    </Card>
   );
 }
 

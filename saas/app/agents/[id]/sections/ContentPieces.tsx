@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { AgentType, AgentPrompt, KnowledgeDoc, Conversation, TestUsage } from "../types";
 import { INPUT_STYLE } from "../types";
+import Icon from "@/components/ui/Icon";
 
 type ContentPlatform = "linkedin" | "twitter" | "tiktok" | "instagram" | "facebook";
 type ContentOutputFormat = "post" | "video_script" | "avatar_video" | "generative_clip";
@@ -375,7 +376,24 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
               style={{ ...INPUT_STYLE, resize: "vertical" }}
             />
           </div>
-          <button className="btn" onClick={handleGenerateDraft} disabled={!objective.trim() || loading} style={{ justifySelf: "start" }}>
+          {/* La validación va acá y no en el paso 3: generar el libreto ya
+              cobra créditos, así que enterarte después de pagar de que no hay
+              dónde publicarlo es tarde. */}
+          {availablePlatforms.length === 0 && (
+            <div className="banner banner-warn" style={{ padding: "var(--sp-2) var(--sp-3)" }}>
+              <span className="banner-icon"><Icon name="alert" size={14} /></span>
+              <span className="text-sm">
+                Este agente no tiene plataformas configuradas, así que no habría dónde
+                publicar la pieza. Abrí <strong>Ajustes</strong> y elegí al menos una.
+              </span>
+            </div>
+          )}
+          <button
+            className="btn"
+            onClick={handleGenerateDraft}
+            disabled={!objective.trim() || loading || availablePlatforms.length === 0}
+            style={{ justifySelf: "start" }}
+          >
             {loading ? "Generando..." : "Generar libreto"}
           </button>
         </div>
@@ -433,7 +451,7 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
       {step === "platform_selection" && (
         <div style={{ display: "grid", gap: 10 }}>
           {availablePlatforms.length === 0 ? (
-            <p className="muted" style={{ fontSize: 13 }}>Configurá al menos una plataforma en la tab Configuración.</p>
+            <p className="muted" style={{ fontSize: 13 }}>No hay plataformas configuradas. Abrí Ajustes y elegí al menos una.</p>
           ) : (
             <>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 10, alignItems: "end" }}>

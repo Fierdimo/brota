@@ -52,7 +52,7 @@ export function ContentConfig({ config, onChange }: { config: Record<string, unk
   };
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
+    <div className="field-grid">
       <div>
         <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Temas principales</label>
         <input
@@ -76,7 +76,7 @@ export function ContentConfig({ config, onChange }: { config: Record<string, unk
           <option value="formal">Formal</option>
         </select>
       </div>
-      <div>
+      <div className="field-wide">
         <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Plataformas</label>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {["instagram", "facebook", "linkedin", "tiktok", "twitter"].map((p) => (
@@ -92,7 +92,7 @@ export function ContentConfig({ config, onChange }: { config: Record<string, unk
           ))}
         </div>
       </div>
-      <div>
+      <div className="field-wide">
         <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
           <input
             type="checkbox"

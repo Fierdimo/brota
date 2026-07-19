@@ -90,9 +90,10 @@ export function PromptTab({ agentId, agentType, config, onConfigChange }: {
     // arrays y ya los maneja la tab "Configuración" (ContentConfig/ResearchConfig) con
     // el editor correcto. Tenerlos duplicados acá como texto plano hacía que las dos tabs
     // pisaran la misma clave de config con tipos distintos (string vs. string[]).
-    content: [
-      { key: "tone", label: "Tono", placeholder: "profesional, casual, amigable..." },
-    ],
+    // tone NO va acá: lo maneja ContentConfig con un select. Tenerlo en los dos
+    // lados daba dos controles para la misma clave en la misma pantalla, y el
+    // input de texto libre podía escribir un valor que el select no ofrece.
+    content: [],
     research: [],
     invoice: [],
   };
@@ -109,7 +110,7 @@ export function PromptTab({ agentId, agentType, config, onConfigChange }: {
         <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
           Estos valores se reemplazan automáticamente en las directrices base donde aparecen entre {"{{ }}"}.
         </p>
-        <div style={{ display: "grid", gap: 10 }}>
+        <div className="field-grid">
           {allFields.map((field) => (
             <div key={field.key}>
               <label style={{ display: "block", fontSize: 12, marginBottom: 2, color: "var(--muted)" }}>
@@ -127,22 +128,11 @@ export function PromptTab({ agentId, agentType, config, onConfigChange }: {
         </div>
       </div>
 
-      {/* Directrices base (read-only) */}
-      <div style={{ marginBottom: 20 }}>
-        <label style={{ display: "block", fontSize: 13, marginBottom: 4, fontWeight: 600, color: "var(--muted)" }}>
-          Directrices base del agente
-        </label>
-        <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-          Instrucciones principales que definen el comportamiento del agente. No se pueden modificar.
-        </p>
-        <div style={{
-          width: "100%", padding: 10, background: "var(--surface-2)", border: "1px solid var(--line)",
-          borderRadius: 6, color: "var(--muted)", fontFamily: "monospace", fontSize: 12,
-          maxHeight: 200, overflow: "auto", lineHeight: 1.5, whiteSpace: "pre-wrap",
-        }}>
-          {prompt.base_prompt}
-        </div>
-      </div>
+      {/* Directrices base: referencia de solo lectura, colapsada. */}
+      <details className="disclosure" style={{ marginBottom: 20 }}>
+        <summary>Ver directrices base del agente (no editables)</summary>
+        <div className="disclosure-body">{prompt.base_prompt}</div>
+      </details>
 
       {/* Sub-prompt (editable) */}
       <div style={{ marginBottom: 20 }}>
