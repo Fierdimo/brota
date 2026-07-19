@@ -1160,13 +1160,20 @@ tbody tr:hover { background: var(--surface-inset); }
   flex-shrink: 0;
 }
 
+/* Columna flex y no grid: con `display: grid` dentro de un contenedor de altura
+   definida, las filas `auto` se reparten el espacio libre en partes iguales en
+   vez de crecer con su contenido. Las cuatro cards quedaban en 164px cada una y
+   `.card-flush` (overflow: hidden) recortaba el resto sin avisar. */
 .drawer-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--sp-5);
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--sp-5);
 }
+.drawer-body > * { flex: 0 0 auto; }
 
 .drawer-foot {
   display: flex;
