@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { toggleAgent, getAgent, type AgentType } from "@/lib/agents";
-import { checkBasePlanAccess, checkAddonAccess } from "@/lib/subscriptions";
+import { checkAddonAccess } from "@/lib/subscriptions";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -24,26 +24,15 @@ export async function POST(req: Request, { params }: Params) {
   const agent = await getAgent(user.id, id);
   if (!agent) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
 
-  // Si el agente está inactivo y se intenta activar, verificar acceso
+  // Si el agente está inactivo y se intenta activar, verificar acceso.
+  // Cada tipo tiene su propia suscripción, así que el chequeo es uno solo.
   if (agent.status === "inactive") {
-    const requiredAddon = AGENT_ADDON_MAP[agent.type];
-
-    if (requiredAddon === null) {
-      const baseAccess = await checkBasePlanAccess(user.id);
-      if (!baseAccess.hasAccess) {
-        return NextResponse.json(
-          { error: "Necesitas un plan base activo para activar este agente." },
-          { status: 403 }
-        );
-      }
-    } else {
-      const addonAccess = await checkAddonAccess(user.id, requiredAddon);
-      if (!addonAccess.hasAccess) {
-        return NextResponse.json(
-          { error: "Necesitas la suscripción del addon activa para activar este agente." },
-          { status: 403 }
-        );
-      }
+    const access = await checkAddonAccess(user.id, agent.type);
+    if (!access.hasAccess) {
+      return NextResponse.json(
+        { error: "Necesitás la suscripción de este agente activa para activarlo." },
+        { status: 403 }
+      );
     }
   }
 

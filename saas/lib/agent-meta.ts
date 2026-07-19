@@ -213,13 +213,6 @@ export const STATUS_META: Record<AgentStatus, { label: string; dot: string; badg
   inactive: { label: "Inactivo", dot: "dot-inactive", badge: "badge" },
 };
 
-export const PLAN_DISPLAY: Record<string, string> = {
-  none: "Sin plan",
-  starter: "Starter",
-  growth: "Growth",
-  enterprise: "Enterprise",
-};
-
 /** Umbrales de consumo: por encima de 90% es rojo, de 75% ámbar. */
 export function usageTone(percentage: number): "" | "is-warn" | "is-danger" {
   if (percentage >= 90) return "is-danger";

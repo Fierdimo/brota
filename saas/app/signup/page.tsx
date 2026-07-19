@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { PLAN_INFO, ADDON_INFO, isPlan, isAddon } from "@/lib/plans";
+import { agentPlanInfo, isAgentPlan } from "@/lib/plans";
 import Link from "next/link";
 
 export default function SignupPage() {
@@ -24,10 +24,10 @@ function SignupForm() {
   const [status, setStatus] = useState<"idle" | "loading" | "error" | "done">("idle");
   const [msg, setMsg] = useState("");
 
-  const isBase = isPlan(planParam);
-  const isAddon = planParam === "support" || planParam === "content" || planParam === "research" || planParam === "invoice";
-  const planName = isBase ? PLAN_INFO[planParam]?.name : isAddon ? ADDON_INFO[planParam]?.name : planParam;
-  const planPrice = isBase ? PLAN_INFO[planParam]?.price : isAddon ? ADDON_INFO[planParam]?.price : "";
+  // Un solo catálogo: el parámetro es directamente el tipo de agente.
+  const selected = isAgentPlan(planParam) ? agentPlanInfo(planParam) : null;
+  const planName = selected?.name ?? planParam;
+  const planPrice = selected?.price ?? "";
 
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
@@ -100,7 +100,7 @@ function SignupForm() {
         }}>
           <div>
             <div style={{ fontWeight: 600 }}>{planName}</div>
-            <div className="muted" style={{ fontSize: 12 }}>Plan {isBase ? "base" : "adicional"}</div>
+            <div className="muted" style={{ fontSize: 12 }}>{selected?.description ?? "Agente"}</div>
           </div>
           <div style={{ fontSize: 18, fontWeight: 700 }}>
             {planPrice}<span style={{ fontSize: 12, color: "var(--muted)" }}>/mes</span>

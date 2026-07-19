@@ -1,104 +1,98 @@
-export type PlanKey = "starter" | "growth" | "enterprise";
-export type AddonKey = "support" | "content" | "research" | "invoice";
-export type AnyPlan = PlanKey | AddonKey;
+/**
+ * Catálogo de productos.
+ *
+ * Un producto = un agente. Antes había dos clases: "planes base"
+ * (Starter/Growth/Enterprise, que desbloqueaban LeadGen) y "addons" (un agente
+ * cada uno). Esa división dejó de tener sentido cuando todos los agentes
+ * pasaron a cobrarse igual, por consumo de créditos: lo único que los
+ * diferenciaba era cuánto consumen, no a qué categoría pertenecen.
+ *
+ * Ahora hay una sola forma: una suscripción por tipo de agente, con su cupo
+ * mensual de créditos, más recargas de tokens cuando el cupo no alcanza.
+ *
+ * `type` en la tabla `subscriptions` queda siempre en "addon" por compatibilidad
+ * con las filas y funciones existentes; ya no distingue nada.
+ */
+
+import { AGENT_TYPES, AGENT_META, type AgentType } from "@/lib/agent-meta";
+
+export type AgentPlanKey = AgentType;
 export type TokenPackKey = "tokens_10k" | "tokens_50k" | "tokens_100k";
 
-// Todos los productos
+/** Se conserva por las filas ya escritas; hoy todas las suscripciones son "addon". */
 export type ProductType = "base" | "addon";
 
-// Info de display (segura para el cliente; no expone price IDs).
-export const PLAN_INFO: Record<
-  PlanKey,
-  { name: string; price: string; period: string; features: string[]; popular?: boolean }
+/**
+ * Precio y cupo de cada agente. El cupo se expresa en créditos, que es lo que
+ * el runtime descuenta: ~100 por operación simple del LLM.
+ *
+ * LeadGen hereda precio y cupo del viejo plan Starter — con el cobro por
+ * análisis son ~1.000 leads al mes, que es lo que ese plan ya prometía.
+ */
+export const AGENT_PLANS: Record<
+  AgentPlanKey,
+  { price: string; period: string; priceCents: number; credits: number; features: string[] }
 > = {
-  starter: {
-    name: "Starter",
+  leadgen: {
     price: "$499",
     period: "/mes",
-    features: ["1,000 mensajes de outreach/mes", "Soporte por WhatsApp"],
+    priceCents: 49900,
+    credits: 100_000,
+    features: ["~1.000 leads analizados/mes", "Fit score y pain points con IA", "Pipeline de ventas", "Entrega por WhatsApp, Telegram o webhook"],
   },
-  growth: {
-    name: "Growth",
-    price: "$1,499",
-    period: "/mes",
-    popular: true,
-    features: ["5,000 mensajes de outreach/mes", "Dashboard completo", "Integración WhatsApp + CRM"],
-  },
-  enterprise: {
-    name: "Enterprise",
-    price: "$3,999",
-    period: "/mes",
-    features: ["Mensajes ilimitados", "Integraciones a la medida", "Soporte prioritario"],
-  },
-};
-
-export const ADDON_INFO: Record<
-  AddonKey,
-  { name: string; price: string; period: string; description: string }
-> = {
   support: {
-    name: "Soporte",
     price: "$500",
     period: "/mes",
-    description: "Atención al cliente por WhatsApp y web con IA",
+    priceCents: 50000,
+    credits: 200_000,
+    features: ["Atención por WhatsApp y web", "Tickets con escalación a humano", "Agendado en Google Calendar", "Base de conocimiento propia"],
   },
   content: {
-    name: "Contenido",
     price: "$400",
     period: "/mes",
-    description: "Generación y publicación de contenido para redes",
+    priceCents: 40000,
+    credits: 50_000,
+    features: ["Libretos generados con IA", "Adaptación por plataforma", "Video con avatar o generativo", "Calendario de contenido"],
   },
   research: {
-    name: "Research",
     price: "$1,000",
-    period: "/entrega",
-    description: "Análisis de mercado y reportes competitivos",
+    period: "/mes",
+    priceCents: 100000,
+    credits: 30_000,
+    features: ["Análisis de competencia", "Reportes de mercado", "Oportunidades de negocio"],
   },
   invoice: {
-    name: "Invoice & Pay",
     price: "$600",
     period: "/mes",
-    description: "Facturación y cobros automatizados",
+    priceCents: 60000,
+    credits: 100_000,
+    features: ["Generación de facturas", "Recordatorios de pago", "Conciliación bancaria"],
   },
 };
 
-// Agentes incluidos por plan base (solo LeadGen; addons se compran por separado)
-// El icono sale de AGENT_META vía ADDON_TO_AGENT: mantenerlo acá duplicaba la
-// identidad visual de cada agente en dos lugares.
-export const PLAN_AGENTS: Record<PlanKey, { name: string }[]> = {
-  starter: [{ name: "LeadGen" }],
-  growth: [{ name: "LeadGen" }],
-  enterprise: [{ name: "LeadGen" }],
-};
-
-// Límite de agentes incluidos en plan base (addons son independientes)
-export const PLAN_AGENTS_LIMIT: Record<PlanKey, number> = {
-  starter: 0,
-  growth: 0,
-  enterprise: 0,
-};
-
-// Mapeo addon → agente type
-export const ADDON_TO_AGENT: Record<AddonKey, string> = {
-  support: "support",
-  content: "content",
-  research: "research",
-  invoice: "invoice",
-};
-
-export function isPlan(x: unknown): x is PlanKey {
-  return x === "starter" || x === "growth" || x === "enterprise";
+/** Info de display, derivada de AGENT_META para no duplicar nombre ni descripción. */
+export function agentPlanInfo(key: AgentPlanKey) {
+  const meta = AGENT_META[key];
+  const plan = AGENT_PLANS[key];
+  return {
+    name: meta.name,
+    description: meta.description,
+    available: meta.available,
+    ...plan,
+  };
 }
 
-export function isAddon(x: unknown): x is AddonKey {
-  return x === "support" || x === "content" || x === "research" || x === "invoice";
+export const AGENT_PLAN_KEYS = AGENT_TYPES;
+
+export function isAgentPlan(x: unknown): x is AgentPlanKey {
+  return typeof x === "string" && (AGENT_TYPES as string[]).includes(x);
 }
 
-export function isAnyPlan(x: unknown): x is AnyPlan {
-  return isPlan(x) || isAddon(x);
+export function creditsFor(plan: string): number {
+  return AGENT_PLANS[plan as AgentPlanKey]?.credits ?? 0;
 }
 
-// ── Token Packs (compra adicional de créditos) ───────────────
+// ── Token Packs (recarga de créditos) ────────────────────────
 
 export type TokenPack = {
   key: TokenPackKey;
@@ -107,7 +101,7 @@ export type TokenPack = {
   price: number; // cents
   priceFormatted: string;
   perCredit: number; // cents per credit
-  savings?: string; // e.g. "20% off"
+  savings?: string;
 };
 
 export const TOKEN_PACKS: TokenPack[] = [
@@ -143,7 +137,8 @@ export function getTokenPack(key: TokenPackKey): TokenPack | undefined {
   return TOKEN_PACKS.find((p) => p.key === key);
 }
 
-// Server-only: resolve Stripe price ID for token pack
+// Solo servidor: resuelve price IDs desde env.
+
 export function tokenPackPriceId(pack: TokenPackKey): string | null {
   const map: Record<TokenPackKey, string | undefined> = {
     tokens_10k: process.env.STRIPE_PRICE_TOKENS_10K,
@@ -153,36 +148,25 @@ export function tokenPackPriceId(pack: TokenPackKey): string | null {
   return map[pack] ?? null;
 }
 
-// Solo servidor: resuelve el price ID desde env.
-export function priceIdFor(plan: AnyPlan): string | null {
-  const map: Record<AnyPlan, string | undefined> = {
-    starter: process.env.STRIPE_PRICE_STARTER,
-    growth: process.env.STRIPE_PRICE_GROWTH,
-    enterprise: process.env.STRIPE_PRICE_ENTERPRISE,
+function priceEnv(plan: AgentPlanKey): string | undefined {
+  const map: Record<AgentPlanKey, string | undefined> = {
+    leadgen: process.env.STRIPE_PRICE_LEADGEN,
     support: process.env.STRIPE_PRICE_SUPPORT,
     content: process.env.STRIPE_PRICE_CONTENT,
     research: process.env.STRIPE_PRICE_RESEARCH,
     invoice: process.env.STRIPE_PRICE_INVOICE,
   };
-  return map[plan] ?? null;
+  return map[plan];
 }
 
-// Determinar tipo (base o addon) desde price ID
-export function productTypeFromPriceId(priceId: string): { type: ProductType; plan: string } | null {
-  if (priceId === process.env.STRIPE_PRICE_STARTER) return { type: "base", plan: "starter" };
-  if (priceId === process.env.STRIPE_PRICE_GROWTH) return { type: "base", plan: "growth" };
-  if (priceId === process.env.STRIPE_PRICE_ENTERPRISE) return { type: "base", plan: "enterprise" };
-  if (priceId === process.env.STRIPE_PRICE_SUPPORT) return { type: "addon", plan: "support" };
-  if (priceId === process.env.STRIPE_PRICE_CONTENT) return { type: "addon", plan: "content" };
-  if (priceId === process.env.STRIPE_PRICE_RESEARCH) return { type: "addon", plan: "research" };
-  if (priceId === process.env.STRIPE_PRICE_INVOICE) return { type: "addon", plan: "invoice" };
-  return null;
+export function priceIdFor(plan: AgentPlanKey): string | null {
+  return priceEnv(plan) ?? null;
 }
 
-export function planFromPriceId(priceId?: string | null): PlanKey | null {
-  if (!priceId) return null;
-  if (priceId === process.env.STRIPE_PRICE_STARTER) return "starter";
-  if (priceId === process.env.STRIPE_PRICE_GROWTH) return "growth";
-  if (priceId === process.env.STRIPE_PRICE_ENTERPRISE) return "enterprise";
+/** Price ID de Stripe → qué agente es. */
+export function productFromPriceId(priceId: string): { type: ProductType; plan: AgentPlanKey } | null {
+  for (const key of AGENT_TYPES) {
+    if (priceId && priceId === priceEnv(key)) return { type: "addon", plan: key };
+  }
   return null;
 }

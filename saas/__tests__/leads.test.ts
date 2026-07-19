@@ -1,26 +1,37 @@
 import { describe, it, expect } from "vitest";
 
-describe("leads module", () => {
-  it("plan limits are correct", async () => {
-    const { getPlanLimit } = await import("@/lib/account");
-    expect(getPlanLimit("none")).toBe(0);
-    expect(getPlanLimit("starter")).toBe(50);
-    expect(getPlanLimit("growth")).toBe(200);
-    expect(getPlanLimit("enterprise")).toBe(999999);
+describe("catálogo de agentes", () => {
+  it("cada agente tiene precio y cupo de créditos", async () => {
+    const { AGENT_PLANS, AGENT_PLAN_KEYS } = await import("@/lib/plans");
+    for (const key of AGENT_PLAN_KEYS) {
+      const plan = AGENT_PLANS[key];
+      expect(plan.priceCents).toBeGreaterThan(0);
+      expect(plan.credits).toBeGreaterThan(0);
+      expect(plan.features.length).toBeGreaterThan(0);
+    }
   });
 
-  it("plan definitions match", async () => {
-    const { isPlan } = await import("@/lib/plans");
-    expect(isPlan("starter")).toBe(true);
-    expect(isPlan("growth")).toBe(true);
-    expect(isPlan("enterprise")).toBe(true);
-    expect(isPlan("none")).toBe(false);
-    expect(isPlan("invalid")).toBe(false);
+  it("isAgentPlan reconoce los tipos de agente y nada más", async () => {
+    const { isAgentPlan } = await import("@/lib/plans");
+    expect(isAgentPlan("leadgen")).toBe(true);
+    expect(isAgentPlan("support")).toBe(true);
+    expect(isAgentPlan("content")).toBe(true);
+    // Los planes base del modelo viejo ya no existen.
+    expect(isAgentPlan("starter")).toBe(false);
+    expect(isAgentPlan("growth")).toBe(false);
+    expect(isAgentPlan("none")).toBe(false);
   });
 
-  it("priceIdFor returns string or null", async () => {
+  it("creditsFor coincide con el cupo del catálogo", async () => {
+    const { creditsFor, AGENT_PLANS } = await import("@/lib/plans");
+    expect(creditsFor("leadgen")).toBe(AGENT_PLANS.leadgen.credits);
+    expect(creditsFor("support")).toBe(AGENT_PLANS.support.credits);
+    expect(creditsFor("inexistente")).toBe(0);
+  });
+
+  it("priceIdFor devuelve string o null", async () => {
     const { priceIdFor } = await import("@/lib/plans");
-    const result = priceIdFor("starter");
+    const result = priceIdFor("leadgen");
     expect(result === null || typeof result === "string").toBe(true);
   });
 });

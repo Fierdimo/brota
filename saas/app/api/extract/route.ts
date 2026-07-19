@@ -8,22 +8,17 @@ import { saveLeads, type LeadInsert } from "@/lib/leads";
 import { deliverLead } from "@/lib/delivery";
 import { getNicheMemory, saveStrategy, recordExtraction } from "@/lib/memory";
 import { buildKnowledgeContext } from "@/lib/knowledge/inject";
-import { getAccount, checkAccess, incrementUsage } from "@/lib/account";
+import { getAccount } from "@/lib/account";
 import { getCreditBalance, deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
 import { newUsage, totalTokens } from "@/lib/ai/llm";
+
+/** Techo de leads por corrida. El límite real es el saldo de créditos. */
+const LEADS_PER_RUN = 15;
 
 export async function POST(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-
-  const access = await checkAccess(user.id);
-  if (!access.allowed) {
-    return NextResponse.json(
-      { error: "limit", reason: access.reason, account: access.account },
-      { status: 402 },
-    );
-  }
 
   // LeadGen usa el mismo sistema de créditos que el resto de los agentes. Antes
   // llevaba su propia contabilidad en `accounts.usage_count`, que el dashboard no
@@ -69,7 +64,7 @@ export async function POST(req: Request) {
     strategy.sources || ["places"],
     strategy.queries || [`${area.business_type} en ${area.city}`],
     area.city,
-    Math.min(access.account!.usage_limit - access.account!.usage_count, 15),
+    LEADS_PER_RUN,
   );
 
   if (leads.length === 0) {
@@ -179,10 +174,6 @@ export async function POST(req: Request) {
   const deduction = analyzed.length > 0
     ? await deductCredits(user.id, creditsUsed, "leadgen")
     : { remaining: balance.remaining };
-
-  // Se mantiene el contador legacy: alimenta el gate de `checkAccess` y el
-  // límite de leads por corrida hasta que ese camino también se unifique.
-  await incrementUsage(user.id);
 
   const account = await getAccount(user.id);
 

@@ -1,4 +1,5 @@
 import { getAdmin } from "@/lib/admin";
+import { creditsFor, isAgentPlan } from "@/lib/plans";
 
 export type SubscriptionType = "base" | "addon";
 export type SubscriptionStatus =
@@ -48,26 +49,8 @@ export function isEffectivelyActive(sub: Subscription): boolean {
 }
 
 // Tier de planes base (para ordenar)
-const BASE_PLAN_TIER: Record<string, number> = {
-  starter: 1,
-  growth: 2,
-  enterprise: 3,
-};
-
-export function getBasePlanTier(plan: string): number {
-  return BASE_PLAN_TIER[plan] || 0;
-}
-
-// Límites por plan base
-const PLAN_LIMITS: Record<string, { usage: number; agents: number; credits: number }> = {
-  starter: { usage: 1000, agents: 1, credits: 100_000 },
-  growth: { usage: 5000, agents: 2, credits: 500_000 },
-  enterprise: { usage: 999999, agents: 999, credits: 5_000_000 },
-};
-
-export function getPlanLimits(plan: string) {
-  return PLAN_LIMITS[plan] || { usage: 0, agents: 0, credits: 0 };
-}
+// Los cupos de créditos viven en el catálogo (lib/plans.ts): tenerlos también
+// acá era la vía por la que se desincronizaban precio y cupo.
 
 // ── Costos en créditos por operación ─────────────────────────
 
@@ -142,19 +125,9 @@ export async function getActiveAddons(userId: string): Promise<Subscription[]> {
   return (data as Subscription[]) || [];
 }
 
-// Obtener el credits_limit para un plan específico
-export function getPlanCreditsLimit(type: SubscriptionType, plan: string): number {
-  if (type === "base") {
-    return PLAN_LIMITS[plan]?.credits || 0;
-  }
-  // addon
-  const addonMap: Record<string, number> = {
-    support: 200_000,
-    content: 50_000,
-    research: 30_000,
-    invoice: 100_000,
-  };
-  return addonMap[plan] || 0;
+/** Cupo mensual de créditos de una suscripción, por tipo de agente. */
+export function getPlanCreditsLimit(_type: SubscriptionType, plan: string): number {
+  return creditsFor(plan);
 }
 
 // Crear o actualizar subscripción (llamado por webhook)
@@ -214,62 +187,30 @@ export async function cancelSubscription(
     .eq("user_id", userId);
 }
 
-// Límites por addon standalone (cuando no hay plan base)
-const ADDON_LIMITS: Record<string, { usage: number; agents: number; credits: number }> = {
-  support: { usage: 500, agents: 1, credits: 200_000 },
-  content: { usage: 300, agents: 1, credits: 50_000 },
-  research: { usage: 100, agents: 1, credits: 30_000 },
-  invoice: { usage: 500, agents: 1, credits: 100_000 },
-};
-
-// Derivar plan efectivo desde subscripciones activas (o en grace period)
+/**
+ * Estado de la cuenta a partir de sus suscripciones.
+ *
+ * Ya no hay "plan efectivo": cada agente es una suscripción independiente y no
+ * existe una jerarquía entre ellas. Lo único que se deriva es si la cuenta está
+ * al día y cuántos agentes tiene contratados — que es lo que la UI usa para los
+ * avisos de pago y para saber si puede crear agentes.
+ */
 export function deriveAccountFromSubscriptions(
   subscriptions: Subscription[]
-): { plan: string; status: string; usageLimit: number; agentsLimit: number } {
+): { status: string; agentsLimit: number } {
   const active = subscriptions.filter(isEffectivelyActive);
-
-  // Detectar si hay alguna en past_due (para el campo payment_failed)
   const hasPastDue = subscriptions.some(
     (s) => s.status === "past_due" && isInGracePeriod(s)
   );
 
-  // Plan base más alto
-  const activeBases = active
-    .filter((s) => s.type === "base")
-    .sort((a, b) => getBasePlanTier(b.plan) - getBasePlanTier(a.plan));
-
-  const basePlan = activeBases[0]?.plan || "none";
-  const limits = getPlanLimits(basePlan);
-
-  // Contar addons activos
-  const activeAddons = active.filter((s) => s.type === "addon");
-
-  // Si hay plan base, usar sus límites
-  if (basePlan !== "none") {
+  if (active.length > 0) {
     return {
-      plan: basePlan,
       status: hasPastDue ? "past_due" : "active",
-      usageLimit: limits.usage,
-      agentsLimit: activeAddons.length,
+      agentsLimit: active.length,
     };
   }
 
-  // Si solo hay addons (sin plan base), derivar status y límites desde addons
-  if (activeAddons.length > 0) {
-    const addonUsage = activeAddons.reduce((sum, a) => {
-      const addonLimits = ADDON_LIMITS[a.plan] || { usage: 0, agents: 0, credits: 0 };
-      return sum + addonLimits.usage;
-    }, 0);
-
-    return {
-      plan: "none",
-      status: hasPastDue ? "past_due" : "active",
-      usageLimit: addonUsage,
-      agentsLimit: activeAddons.length,
-    };
-  }
-
-  // Verificar si hay alguna cancelada que esté vigente hasta fin de periodo
+  // Cancelada pero vigente hasta fin de período: conserva el acceso.
   const cancelledButCurrent = subscriptions.filter(
     (s) =>
       s.status === "canceled" &&
@@ -277,30 +218,11 @@ export function deriveAccountFromSubscriptions(
       s.current_period_end &&
       new Date(s.current_period_end) > new Date()
   );
-
   if (cancelledButCurrent.length > 0) {
-    const cancelledBase = cancelledButCurrent
-      .filter((s) => s.type === "base")
-      .sort((a, b) => getBasePlanTier(b.plan) - getBasePlanTier(a.plan))[0];
-
-    if (cancelledBase) {
-      const cancelledLimits = getPlanLimits(cancelledBase.plan);
-      return {
-        plan: cancelledBase.plan,
-        status: "active",
-        usageLimit: cancelledLimits.usage,
-        agentsLimit: 0,
-      };
-    }
+    return { status: "active", agentsLimit: cancelledButCurrent.length };
   }
 
-  // Sin nada activo
-  return {
-    plan: "none",
-    status: "inactive",
-    usageLimit: 0,
-    agentsLimit: 0,
-  };
+  return { status: "inactive", agentsLimit: 0 };
 }
 
 // Actualizar accounts basado en subscripciones
@@ -311,9 +233,7 @@ export async function recalculateAccount(userId: string): Promise<void> {
   await getAdmin()
     .from("accounts")
     .update({
-      plan: derived.plan,
       status: derived.status,
-      usage_limit: derived.usageLimit,
       agents_limit: derived.agentsLimit,
     })
     .eq("id", userId);
@@ -379,47 +299,7 @@ export async function checkAddonAccess(
   };
 }
 
-// Verificar si el usuario tiene un plan base activo (o en grace period)
-export async function checkBasePlanAccess(
-  userId: string
-): Promise<{ hasAccess: boolean; plan: string; expiresAt: string | null }> {
-  const subscriptions = await getSubscriptions(userId);
-  const bases = subscriptions
-    .filter((s) => s.type === "base")
-    .sort((a, b) => getBasePlanTier(b.plan) - getBasePlanTier(a.plan));
-
-  // Buscar la más "activa" entre las bases
-  for (const sub of bases) {
-    if (isEffectivelyActive(sub)) {
-      return { hasAccess: true, plan: sub.plan, expiresAt: sub.current_period_end };
-    }
-  }
-
-  // Buscar canceladas vigentes
-  for (const sub of bases) {
-    if (
-      sub.status === "canceled" &&
-      sub.cancel_at_period_end &&
-      sub.current_period_end &&
-      new Date(sub.current_period_end) > new Date()
-    ) {
-      return { hasAccess: true, plan: sub.plan, expiresAt: sub.current_period_end };
-    }
-  }
-
-  return { hasAccess: false, plan: "none", expiresAt: null };
-}
-
 // ── Sistema de créditos (por suscripción/agente) ─────────────
-
-// Mapeo de tipo de agente → plan del addon que le da créditos
-// leadgen se maneja aparte (viene del plan base: starter/growth/enterprise)
-const AGENT_TYPE_TO_ADDON: Record<string, string> = {
-  support: "support",
-  content: "content",
-  research: "research",
-  invoice: "invoice",
-};
 
 export type CreditBalance = {
   used: number;
@@ -437,24 +317,13 @@ export async function getCreditBalance(
   userId: string,
   agentType: string
 ): Promise<CreditBalance> {
-  // Para leadgen, buscar cualquier suscripción base activa (starter/growth/enterprise)
-  // Para otros, buscar addon específico (support/content/research/invoice)
-  const isLeadgen = agentType === "leadgen";
-
-  let query = getAdmin()
+  // Una suscripción por tipo de agente: `plan` ES el tipo. Antes leadgen se
+  // buscaba aparte, entre las suscripciones "base", porque venía con el plan.
+  const query = getAdmin()
     .from("subscriptions")
     .select("id, credits_used, credits_limit")
     .eq("user_id", userId)
-    .eq("type", isLeadgen ? "base" : "addon");
-
-  if (!isLeadgen) {
-    // Addons: buscar por plan específico
-    const addonPlan = AGENT_TYPE_TO_ADDON[agentType];
-    if (!addonPlan) {
-      return { used: 0, limit: 0, remaining: 0, percentage: 0, subscriptionId: null, agentType, baseCredits: 0, purchasedCredits: 0 };
-    }
-    query = query.eq("plan", addonPlan);
-  }
+    .eq("plan", agentType);
 
   const { data } = await query
     .in("status", ["active", "trialing"])
@@ -465,16 +334,11 @@ export async function getCreditBalance(
   // Si no hay suscripción activa, buscar past_due en grace period
   let sub = data;
   if (!sub) {
-    let pastDueQuery = getAdmin()
+    const pastDueQuery = getAdmin()
       .from("subscriptions")
       .select("id, credits_used, credits_limit, current_period_end")
       .eq("user_id", userId)
-      .eq("type", isLeadgen ? "base" : "addon");
-
-    if (!isLeadgen) {
-      const addonPlan = AGENT_TYPE_TO_ADDON[agentType];
-      if (addonPlan) pastDueQuery = pastDueQuery.eq("plan", addonPlan);
-    }
+      .eq("plan", agentType);
 
     const { data: pastDueSub } = await pastDueQuery
       .eq("status", "past_due")
@@ -538,14 +402,8 @@ export async function getAllCreditBalances(userId: string): Promise<CreditBalanc
       }
     }
 
-    // Mapear plan → agentType
-    let agentType: string | null = null;
-    if (sub.type === "base" && sub.plan !== "none") {
-      agentType = "leadgen";
-    } else if (sub.type === "addon") {
-      agentType = Object.entries(AGENT_TYPE_TO_ADDON).find(([, v]) => v === sub.plan)?.[0] || null;
-    }
-
+    // `plan` es directamente el tipo de agente.
+    const agentType = isAgentPlan(sub.plan) ? sub.plan : null;
     if (!agentType) continue;
 
     const used = (sub.credits_used as number) || 0;

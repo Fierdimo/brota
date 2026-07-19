@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import {
-  Card, CardHeader, CardBody, CardSection, Button, ButtonLink, Badge, Banner,
+  Card, CardHeader, CardBody, Button, ButtonLink, Badge, Banner,
   Progress, Stat, EmptyState, IconBox, Icon, PageSkeleton,
 } from "@/components/ui";
 import {
-  AGENT_TYPES, agentMeta, PLAN_DISPLAY, usageTone, timeAgo,
+  AGENT_TYPES, agentMeta, usageTone, timeAgo,
   type AgentType, type AgentStatus,
 } from "@/lib/agent-meta";
 
@@ -163,31 +163,23 @@ export default function DashboardPage() {
   }
 
   // ── Derivar estado de suscripción ────────────────────────────────────────
+  // Ya no hay plan base ni addons: cada agente es una suscripción del mismo
+  // rango, así que solo se agrupan por estado.
   const stillValid = (s: Subscription) =>
     s.current_period_end && new Date(s.current_period_end) > new Date();
 
-  const activeBase = subscriptions.find(
-    (s) => s.type === "base" && (s.status === "active" || s.status === "trialing")
-  );
   const activeAddons = subscriptions.filter(
-    (s) => s.type === "addon" && (s.status === "active" || s.status === "trialing")
+    (s) => s.status === "active" || s.status === "trialing"
   );
-  const pastDueBase = subscriptions.find(
-    (s) => s.type === "base" && s.status === "past_due" && stillValid(s)
-  );
-  const cancellingBase = subscriptions.find(
-    (s) => s.type === "base" && s.cancel_at_period_end && stillValid(s)
-  );
-
-  // Plan efectivo: active > past_due (grace) > canceled (vigente)
-  const effectiveBase = activeBase || pastDueBase || cancellingBase;
-
   const pastDueAddons = subscriptions.filter(
-    (s) => s.type === "addon" && s.status === "past_due" && stillValid(s)
+    (s) => s.status === "past_due" && stillValid(s)
   );
   const cancellingAddons = subscriptions.filter(
-    (s) => s.type === "addon" && s.cancel_at_period_end && stillValid(s)
+    (s) => s.cancel_at_period_end && stillValid(s)
   );
+  const pastDueBase = pastDueAddons[0] ?? null;
+  const cancellingBase = cancellingAddons[0] ?? null;
+  const effectiveBase = activeAddons[0] ?? pastDueBase ?? cancellingBase;
 
   if (loading) return <PageSkeleton />;
 
@@ -218,7 +210,7 @@ export default function DashboardPage() {
           </Banner>
         )}
 
-        {account?.status === "canceled" && !effectiveBase && activeAddons.length === 0 && (
+        {account?.status === "canceled" && !effectiveBase && (
           <Banner
             tone="danger"
             title="Suscripción cancelada"
@@ -295,14 +287,12 @@ export default function DashboardPage() {
           tint="var(--info-tint)"
         />
         <Stat
-          label="Plan actual"
-          value={effectiveBase ? PLAN_DISPLAY[effectiveBase.plan] || effectiveBase.plan : "Sin plan base"}
+          label="Agentes contratados"
+          value={activeAddons.length}
           meta={
-            effectiveBase?.cancel_at_period_end
-              ? `Se cancela el ${fecha(effectiveBase.current_period_end!)}`
-              : activeAddons.length > 0
-                ? `+${activeAddons.length} agente${activeAddons.length > 1 ? "s" : ""} independiente${activeAddons.length > 1 ? "s" : ""}`
-                : undefined
+            activeAddons.length > 0
+              ? activeAddons.map((s) => agentMeta(s.plan).name).join(", ")
+              : "sin suscripciones activas"
           }
           icon="plans"
           accent="var(--agent-content)"
@@ -476,24 +466,10 @@ export default function DashboardPage() {
 
           <Card>
             <div className="eyebrow" style={{ marginBottom: "var(--sp-3)" }}>Suscripción</div>
-            <div className="cluster-between">
-              <div>
-                <div className="text-sm muted">Plan base</div>
-                <div className="strong" style={{ fontSize: "var(--fs-md)" }}>
-                  {effectiveBase ? PLAN_DISPLAY[effectiveBase.plan] || effectiveBase.plan : "Ninguno"}
-                </div>
-              </div>
-              {effectiveBase && (
-                <Badge tone={pastDueBase ? "warn" : cancellingBase ? "neutral" : "success"}>
-                  {pastDueBase ? "Pago pendiente" : cancellingBase ? "Cancelando" : "Activo"}
-                </Badge>
-              )}
-            </div>
-
-            {(activeAddons.length > 0 || pastDueAddons.length > 0 || cancellingAddons.length > 0) && (
-              <CardSection>
+            {(activeAddons.length > 0 || pastDueAddons.length > 0 || cancellingAddons.length > 0) ? (
+              <>
                 <div className="text-sm muted" style={{ marginBottom: "var(--sp-2)" }}>
-                  Agentes independientes
+                  Agentes contratados
                 </div>
                 <div className="cluster">
                   {activeAddons.map((a) => (
@@ -512,7 +488,9 @@ export default function DashboardPage() {
                     </Badge>
                   ))}
                 </div>
-              </CardSection>
+              </>
+            ) : (
+              <p className="text-sm muted">Todavía no contrataste ningún agente.</p>
             )}
 
             <div className="cluster" style={{ marginTop: "var(--sp-4)" }}>

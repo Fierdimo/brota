@@ -8,18 +8,27 @@ Vender agentes IA verticales (especializados por nicho) + servicios fullstack. T
 - IA: Agentes personalizados con LLMs, automatización de procesos
 
 ## Productos Clave
-| Producto | Precio |
-|----------|--------|
-| Support Agent | Básico $500/mes (5k chats) · Pro $1,000/mes (15k chats) |
-| Content Agent | Básico $400/mes (30 posts) · Pro $800/mes (90 posts) |
-| Research Agent | Básico $1,000/entrega · Pro $2,500/3 entregas |
-| Invoice/Pay Agent | Básico $600/mes (500 facturas) · Pro $1,200/mes (2k facturas) |
-| Paquete nicho | Básico $900/mes (2 agentes) · Pro $1,800/mes (4 agentes) |
+Una suscripción por tipo de agente. Cada una trae su cupo mensual de créditos;
+si no alcanza, se recarga con packs de tokens. **No hay planes base ni addons**:
+esa división existía cuando LeadGen venía dentro de un plan, y desapareció al
+unificar el cobro por consumo de créditos.
+
+| Agente | Precio | Créditos/mes | Estado |
+|--------|--------|--------------|--------|
+| LeadGen | $499/mes | 100.000 (~1.000 leads) | Disponible |
+| Support | $500/mes | 200.000 | Disponible |
+| Content | $400/mes | 50.000 | Disponible |
+| Research | $1,000/mes | 30.000 | **Próximamente** |
+| Invoice & Pay | $600/mes | 100.000 | **Próximamente** |
+
+Research e Invoice están retirados de la venta hasta que tengan entregable real
+(ver `AVAILABILITY_NOTES` en `saas/lib/agent-meta.ts`).
+
+Recargas: 10k créditos $10 · 50k $40 · 100k $70.
+
+La fuente de verdad de precios y cupos es `AGENT_PLANS` en `saas/lib/plans.ts`.
 
 ## Pricing
-- Starter: $499/mes (1 agente, 1,000 mensajes outreach)
-- Growth: $1,499/mes (2 agentes, 5,000 mensajes + dashboard)
-- Enterprise: $3,999/mes (ilimitado)
 - Proyectos one-time: $5k-$20k
 - Consultoría: $150-$300/h
 

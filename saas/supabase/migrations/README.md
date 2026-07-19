@@ -65,3 +65,4 @@ arreglar `conversations` (solo tenía SELECT) y `messages` (no tenía **ningún*
 | 026 | `026_content_videos_bucket.sql` | Bucket público `content-videos` para los videos generados, solo escribible por `service_role` |
 | 027 | `027_content_api_permissions.sql` | Permisos de API por tipo de agente: reescribe las claves de agentes de contenido de `send_message`/`read_conversations` a `generate_content`/`read_content`, que es lo que sirve `/api/v1/content` |
 | 028 | `028_conversations_metadata.sql` | Columna `metadata` en conversations: `/api/v1/agent` la insertaba desde siempre pero nunca existió, así que la API pública de chat fallaba con 500 en todo primer mensaje |
+| 029 | `029_uniform_agent_subscriptions.sql` | Un modelo de cobro único: `subscriptions.plan` pasa a ser el tipo de agente, los planes base se convierten en suscripción de LeadGen, y se retira el gate legacy (`increment_usage` + columnas de uso en `accounts`) |

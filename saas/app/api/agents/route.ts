@@ -4,22 +4,12 @@ import {
   getAgents,
   createAgent,
   getAgentStats,
-  getPlanAgentsLimit,
   type AgentType,
 } from "@/lib/agents";
 import { getAccount } from "@/lib/account";
 import { getUncustomizedAgentIds } from "@/lib/prompts";
 import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
-import { checkBasePlanAccess, checkAddonAccess } from "@/lib/subscriptions";
-
-// Mapeo agente → addon requerido (null = requiere plan base)
-const AGENT_ADDON_MAP: Record<AgentType, string | null> = {
-  leadgen: null,     // Requiere plan base
-  support: "support",
-  content: "content",
-  research: "research",
-  invoice: "invoice",
-};
+import { checkAddonAccess } from "@/lib/subscriptions";
 
 export async function GET() {
   const supabase = await createClient();
@@ -77,50 +67,28 @@ export async function POST(req: Request) {
   }
 
   // ── Verificar acceso al tipo de agente ─────────────────────────
-  const requiredAddon = AGENT_ADDON_MAP[type];
-
-  if (requiredAddon === null) {
-    // Agente base: requiere plan base activo
-    const baseAccess = await checkBasePlanAccess(user.id);
-    if (!baseAccess.hasAccess) {
-      return NextResponse.json(
-        {
-          error: "Necesitas un plan base activo (Starter, Growth o Enterprise) para crear un agente LeadGen.",
-          required: "base_plan",
-        },
-        { status: 403 }
-      );
-    }
-  } else {
-    // Agente addon: requiere addon específico
-    const addonAccess = await checkAddonAccess(user.id, requiredAddon);
-    if (!addonAccess.hasAccess) {
-      const addonNames: Record<string, string> = {
-        support: "Soporte",
-        content: "Contenido",
-        research: "Research",
-        invoice: "Invoice & Pay",
-      };
-      return NextResponse.json(
-        {
-          error: `Necesitas contratar el addon de ${addonNames[requiredAddon]} para crear este agente.`,
-          required: "addon",
-          addon: requiredAddon,
-        },
-        { status: 403 }
-      );
-    }
+  // Cada agente es su propia suscripción: no hay plan base que desbloquee unos
+  // y addons que desbloqueen otros.
+  const access = await checkAddonAccess(user.id, type);
+  if (!access.hasAccess) {
+    return NextResponse.json(
+      {
+        error: `Necesitás contratar el agente ${agentMeta(type).name} para crearlo.`,
+        required: "subscription",
+        agent: type,
+      },
+      { status: 403 }
+    );
   }
 
-  // ── Verificar límite de agentes ────────────────────────────────
-  const account = await getAccount(user.id);
+  // Un agente por suscripción: no hace falta un límite aparte. Antes el plan
+  // base traía un cupo de agentes; ahora tener la suscripción ES el permiso, y
+  // el chequeo de arriba ya lo cubre.
   const agents = await getAgents(user.id);
-  const limit = account ? getPlanAgentsLimit(account.plan) : 0;
-
-  if (limit > 0 && agents.length >= limit) {
+  if (agents.some((a) => a.type === type)) {
     return NextResponse.json(
-      { error: `Tu plan permite máximo ${limit} agentes. Actualiza tu plan para agregar más.` },
-      { status: 403 }
+      { error: `Ya tenés un agente ${agentMeta(type).name}.` },
+      { status: 409 }
     );
   }
 

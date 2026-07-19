@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { getStripe } from "@/lib/stripe";
 import { getAdmin } from "@/lib/admin";
 import { updateAccount } from "@/lib/account";
-import { productTypeFromPriceId } from "@/lib/plans";
+import { productFromPriceId } from "@/lib/plans";
 import {
   upsertSubscription,
   getSubscriptions,
@@ -85,7 +85,7 @@ export async function POST(req: Request) {
 
         if (!priceId) break;
 
-        const product = productTypeFromPriceId(priceId);
+        const product = productFromPriceId(priceId);
         if (!product) break;
 
         // Buscar user_id: primero del metadata, fallback por stripe_customer_id
@@ -161,9 +161,7 @@ export async function POST(req: Request) {
         const subs = await getSubscriptions(userId);
         const derived = deriveAccountFromSubscriptions(subs);
         await updateAccount(userId, {
-          plan: derived.plan as "none" | "starter" | "growth" | "enterprise",
           status: derived.status as "inactive" | "active" | "canceled" | "past_due",
-          usage_limit: derived.usageLimit,
           agents_limit: derived.agentsLimit,
         });
 
@@ -203,7 +201,7 @@ export async function POST(req: Request) {
         if (!userId) break;
 
         const priceId = sub.items.data[0]?.price.id || "";
-        const product = priceId ? productTypeFromPriceId(priceId) : null;
+        const product = priceId ? productFromPriceId(priceId) : null;
 
         await upsertSubscription(
           userId,
@@ -220,9 +218,7 @@ export async function POST(req: Request) {
         const subs = await getSubscriptions(userId);
         const derived = deriveAccountFromSubscriptions(subs);
         await updateAccount(userId, {
-          plan: derived.plan as "none" | "starter" | "growth" | "enterprise",
           status: derived.status as "inactive" | "active" | "canceled" | "past_due",
-          usage_limit: derived.usageLimit,
           agents_limit: derived.agentsLimit,
         });
 
@@ -274,9 +270,7 @@ export async function POST(req: Request) {
         const subs = await getSubscriptions(userId);
         const derived = deriveAccountFromSubscriptions(subs);
         await updateAccount(userId, {
-          plan: derived.plan as "none" | "starter" | "growth" | "enterprise",
           status: derived.status as "inactive" | "active" | "canceled" | "past_due",
-          usage_limit: derived.usageLimit,
           agents_limit: derived.agentsLimit,
         });
         }

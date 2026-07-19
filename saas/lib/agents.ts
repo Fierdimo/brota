@@ -33,24 +33,7 @@ export type AgentStats = {
 };
 
 // Límites de agentes por plan
-const PLAN_AGENTS_LIMIT: Record<string, number> = {
-  none: 0,
-  starter: 1,
-  growth: 2,
-  enterprise: 999,
-};
-
-export function getPlanAgentsLimit(plan: string): number {
-  return PLAN_AGENTS_LIMIT[plan] || 0;
-}
-
 // Agentes incluidos por plan
-export const PLAN_AGENTS: Record<string, AgentType[]> = {
-  starter: ["leadgen"],
-  growth: ["leadgen", "support"],
-  enterprise: ["leadgen", "support", "content", "research", "invoice"],
-};
-
 // Información de display por tipo
 export const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string; description: string }> = {
   leadgen: {

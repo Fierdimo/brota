@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
-import { checkAccess, incrementUsage, getAccount } from "@/lib/account";
+import { getAccount } from "@/lib/account";
 import { getCreditBalance, deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
 import { newUsage, totalTokens } from "@/lib/ai/llm";
 import { getAreas } from "@/lib/area";
@@ -14,14 +14,6 @@ export async function POST(req: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-
-  const access = await checkAccess(user.id);
-  if (!access.allowed) {
-    return NextResponse.json(
-      { error: "limit", reason: access.reason, account: access.account },
-      { status: 402 },
-    );
-  }
 
   // Mismo cobro que /api/extract: este endpoint también manda leads al LLM, y
   // sin esto quedaba una vía sin facturar para el mismo trabajo.
@@ -42,9 +34,7 @@ export async function POST(req: Request) {
   const areas = await getAreas(user.id);
   const area = areas.find((a) => a.active) || null;
 
-  const account = access.account!;
-  const planLimit = account.usage_limit - account.usage_count;
-  const limit = Math.min(planLimit, 15);
+  const limit = 15;
 
   // Extraer con el giro directamente
   const leads = await extractLeads(
@@ -55,7 +45,7 @@ export async function POST(req: Request) {
   );
 
   if (leads.length === 0) {
-    return NextResponse.json({ results: [], account: access.account });
+    return NextResponse.json({ results: [] });
   }
 
   // Analizar con contexto del área si existe
@@ -144,7 +134,6 @@ export async function POST(req: Request) {
     ? await deductCredits(user.id, creditsUsed, "leadgen")
     : { remaining: balance.remaining };
 
-  await incrementUsage(user.id);
   const updatedAccount = await getAccount(user.id);
 
   return NextResponse.json({

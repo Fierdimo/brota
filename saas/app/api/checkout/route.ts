@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAccount } from "@/lib/account";
 import { getStripe } from "@/lib/stripe";
-import { isAnyPlan, priceIdFor, isPlan, isAddon, ADDON_TO_AGENT } from "@/lib/plans";
+import { isAgentPlan, priceIdFor } from "@/lib/plans";
 import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
 import { getSubscriptions } from "@/lib/subscriptions";
 
@@ -18,14 +18,14 @@ export async function POST(req: Request) {
   // Addons de tipos marcados como "Próximamente": no se venden. Va antes de
   // tocar Stripe — el punto es que no exista la sesión de pago, no cancelarla
   // después. Quien ya tenga una suscripción activa la conserva.
-  if (isAddon(plan) && !isAgentTypeAvailable(ADDON_TO_AGENT[plan])) {
+  if (isAgentPlan(plan) && !isAgentTypeAvailable(plan)) {
     return NextResponse.json(
-      { error: `${agentMeta(ADDON_TO_AGENT[plan]).name} todavía no está disponible.` },
+      { error: `${agentMeta(plan).name} todavía no está disponible.` },
       { status: 400 },
     );
   }
 
-  if (!isAnyPlan(plan))
+  if (!isAgentPlan(plan))
     return NextResponse.json({ error: "Plan inválido" }, { status: 400 });
 
   const price = priceIdFor(plan);
@@ -50,19 +50,8 @@ export async function POST(req: Request) {
     );
   }
 
-  // Si es plan base, cancelar la subscripción base anterior al siguiente periodo
-  if (isPlan(plan)) {
-    const currentBase = subs.find(
-      (s) => s.type === "base" && s.status === "active" && !s.cancel_at_period_end
-    );
-    if (currentBase) {
-      // Cancelar la actual al siguiente periodo
-      await getStripe().subscriptions.update(
-        currentBase.stripe_subscription_id,
-        { cancel_at_period_end: true }
-      );
-    }
-  }
+  // Ya no hay plan base que cancelar al contratar otro: las suscripciones de
+  // agentes son independientes entre sí y conviven.
 
   const session = await getStripe().checkout.sessions.create({
     mode: "subscription",
