@@ -8,6 +8,7 @@ import {
   type AgentType,
 } from "@/lib/agents";
 import { getAccount } from "@/lib/account";
+import { getUncustomizedAgentIds } from "@/lib/prompts";
 import { checkBasePlanAccess, checkAddonAccess } from "@/lib/subscriptions";
 
 // Mapeo agente → addon requerido (null = requiere plan base)
@@ -31,7 +32,12 @@ export async function GET() {
     getAgentStats(user.id),
   ]);
 
-  return NextResponse.json({ agents, stats });
+  const uncustomized = await getUncustomizedAgentIds(agents);
+
+  return NextResponse.json({
+    agents: agents.map((a) => ({ ...a, prompt_customized: !uncustomized.has(a.id) })),
+    stats,
+  });
 }
 
 export async function POST(req: Request) {

@@ -219,7 +219,15 @@ export async function runAgent(
   // Prompt tiraba "Agente sin prompt configurado" con el primer cliente que
   // escribía. Inicializarlo acá hace que el invariante valga para todos.
   let prompt = await getAgentPrompt(agentId);
-  if (!prompt) prompt = await initAgentPrompt(agentId, type);
+  if (!prompt) {
+    // Ruidoso a propósito: para un agente recién creado esto es normal, pero si
+    // aparece sobre uno que ya venía funcionando significa que perdió su prompt
+    // y acaba de volver al template por defecto — sigue respondiendo, pero sin
+    // la personalización que el dueño le había puesto. Sin este log el reset es
+    // invisible.
+    console.warn(`[runtime] Agente ${agentId} (${type}) sin prompt: inicializando con el template por defecto`);
+    prompt = await initAgentPrompt(agentId, type);
+  }
   if (!prompt) throw new Error("Agente sin prompt configurado");
 
   // 2. Renderizar template con variables

@@ -204,6 +204,64 @@ export async function initAgentPrompt(agentId: string, agentType: string): Promi
   });
 }
 
+/**
+ * Qué agentes todavía corren con el template por defecto de su tipo.
+ *
+ * El template ya diferencia por tipo (temperatura, modelo, instrucciones) y se
+ * renderiza con el config del negocio, así que un agente sin tocar igual
+ * funciona. Pero el valor del producto está en el prompt afinado para el nicho,
+ * y sin señal nadie sabe que le falta ese paso: el agente responde, parece
+ * listo, y se queda genérico para siempre.
+ *
+ * El `system_prompt` guardado es el template del tipo seguido, opcionalmente,
+ * del sub-prompt que escribe el dueño (ver GET /api/agents/[id]/prompt). Así
+ * que "personalizado" es que haya algo después del template, no que el texto
+ * difiera: comparar por igualdad daría falsos positivos apenas cambie una coma
+ * en DEFAULT_PROMPTS.
+ *
+ * Ante la duda, se asume personalizado. Molestar a alguien que ya afinó su
+ * agente es peor que no avisarle a alguien que no lo hizo.
+ *
+ * Una consulta para toda la lista: pedir el prompt por agente convertía el
+ * listado en N+1.
+ */
+export async function getUncustomizedAgentIds(
+  agents: { id: string; type: string }[],
+): Promise<Set<string>> {
+  if (agents.length === 0) return new Set();
+
+  const { data } = await getAdmin()
+    .from("agent_prompts")
+    .select("agent_id, system_prompt")
+    .in("agent_id", agents.map((a) => a.id));
+
+  const byAgent = new Map((data ?? []).map((r) => [r.agent_id as string, r.system_prompt as string]));
+  const uncustomized = new Set<string>();
+
+  for (const agent of agents) {
+    const current = byAgent.get(agent.id);
+    // Sin fila todavía: se inicializa con el default en la primera ejecución,
+    // así que cuenta como sin personalizar.
+    if (current === undefined) {
+      uncustomized.add(agent.id);
+      continue;
+    }
+
+    const template = DEFAULT_PROMPTS[agent.type]?.system_prompt;
+    if (!template) continue; // tipo desconocido: no hay con qué comparar
+
+    // Si ya no arranca con el template, o divergió a mano o está esperando la
+    // auto-migración de GET /prompt. En ninguno de los dos casos corresponde
+    // decirle que está "por defecto".
+    if (!current.startsWith(template)) continue;
+
+    const subPrompt = current.slice(template.length).trim();
+    if (subPrompt.length === 0) uncustomized.add(agent.id);
+  }
+
+  return uncustomized;
+}
+
 // ── Renderizado de templates ──────────────────────────────────
 
 // Reemplaza TODO {{key}} en una sola pasada, incluso si `vars` no trae esa key —

@@ -20,6 +20,8 @@ type Agent = {
   usage_count: number;
   usage_limit: number;
   created_at: string;
+  /** false = todavía corre con el template por defecto de su tipo. */
+  prompt_customized?: boolean;
 };
 
 type AgentStats = {
@@ -205,6 +207,21 @@ export default function AgentsPage() {
                     <span className="text-sm" style={{ flex: 1 }}>Sin suscripción para este tipo</span>
                     <Link href="/planes" className="text-sm strong">Ver planes</Link>
                   </div>
+                )}
+
+                {/* El agente funciona con el template de su tipo, pero el valor
+                    está en afinarlo al nicho. Sin esta señal responde, parece
+                    listo, y se queda genérico para siempre. */}
+                {agent.prompt_customized === false && !blocked && (
+                  <Link
+                    href={`/agents/${agent.id}`}
+                    className="banner banner-warn"
+                    style={{ padding: "var(--sp-2) var(--sp-3)", color: "inherit" }}
+                  >
+                    <span className="banner-icon"><Icon name="sparkles" size={14} /></span>
+                    <span className="text-sm" style={{ flex: 1 }}>Usando el prompt por defecto</span>
+                    <span className="text-sm strong">Personalizar</span>
+                  </Link>
                 )}
 
                 {agent.usage_limit > 0 && (

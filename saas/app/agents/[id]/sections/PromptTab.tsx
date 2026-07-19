@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import type { AgentType, AgentPrompt, KnowledgeDoc, Conversation, TestUsage } from "../types";
 import { INPUT_STYLE } from "../types";
+import Icon from "@/components/ui/Icon";
 
 export function PromptTab({ agentId, agentType, config, onConfigChange }: {
   agentId: string;
@@ -151,6 +152,18 @@ export function PromptTab({ agentId, agentType, config, onConfigChange }: {
         <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
           Agregá instrucciones adicionales que se inyectarán después de las directrices base.
         </p>
+
+        {/* El agente ya responde con el template de su tipo, así que nada indica
+            que falta este paso — y es donde se define su valor para el nicho. */}
+        {!prompt.sub_prompt?.trim() && (
+          <div className="banner banner-warn" style={{ padding: "var(--sp-2) var(--sp-3)", marginBottom: 8 }}>
+            <span className="banner-icon"><Icon name="sparkles" size={14} /></span>
+            <span className="text-sm">
+              Este agente corre con el prompt por defecto de su tipo. Escribí acá lo
+              propio de tu negocio y de tu nicho.
+            </span>
+          </div>
+        )}
         <textarea
           value={prompt.sub_prompt}
           onChange={(e) => setPrompt({ ...prompt, sub_prompt: e.target.value })}
