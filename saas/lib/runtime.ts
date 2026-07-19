@@ -1,5 +1,5 @@
 import { getAdmin } from "@/lib/admin";
-import { getAgentPrompt, renderTemplate } from "@/lib/prompts";
+import { getAgentPrompt, initAgentPrompt, renderTemplate } from "@/lib/prompts";
 import { incrementAgentUsage } from "@/lib/agents";
 import { buildKnowledgeContext, injectIntoSystemPrompt } from "@/lib/knowledge/inject";
 import { deductCredits, getCreditBalance, CREDIT_COSTS } from "@/lib/subscriptions";
@@ -211,7 +211,15 @@ export async function runAgent(
   }
 
   // 1. Obtener prompt del agente (con sub-prompt)
-  const prompt = await getAgentPrompt(agentId);
+  //
+  // `createAgent` no crea el prompt: se inicializa perezosamente la primera vez
+  // que hace falta. Antes cada llamador tenía que acordarse, y tres de cinco no
+  // lo hacían — incluido `processTurn`, que es el que atiende los mensajes
+  // reales de WhatsApp y Telegram. Un agente al que nunca le abriste la pestaña
+  // Prompt tiraba "Agente sin prompt configurado" con el primer cliente que
+  // escribía. Inicializarlo acá hace que el invariante valga para todos.
+  let prompt = await getAgentPrompt(agentId);
+  if (!prompt) prompt = await initAgentPrompt(agentId, type);
   if (!prompt) throw new Error("Agente sin prompt configurado");
 
   // 2. Renderizar template con variables
