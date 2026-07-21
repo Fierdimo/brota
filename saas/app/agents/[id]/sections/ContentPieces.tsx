@@ -6,7 +6,13 @@ import { INPUT_STYLE } from "../types";
 import Icon from "@/components/ui/Icon";
 
 type ContentPlatform = "linkedin" | "twitter" | "tiktok" | "instagram" | "facebook";
-type ContentOutputFormat = "post" | "video_script" | "avatar_video" | "generative_clip";
+type ContentOutputFormat =
+  | "post"
+  | "video_script"
+  | "avatar_video"
+  | "generative_clip"
+  | "template_image"
+  | "template_video";
 type ContentDraftStatus = "draft" | "approved";
 type ContentOutputStatus = "draft" | "generating" | "published" | "failed";
 type WizardStep = "objective" | "draft_review" | "platform_selection" | "outputs";
@@ -25,6 +31,15 @@ type ContentDraft = {
   created_at: string;
 };
 
+type AudioMood = "ambient" | "upbeat" | "playful" | "minimal";
+
+const AUDIO_MOOD_LABEL: Record<AudioMood, string> = {
+  ambient: "Profesional (calmado)",
+  upbeat: "Dinámico (energético)",
+  playful: "Divertido (alegre)",
+  minimal: "Minimalista (casi sin música)",
+};
+
 type ContentOutput = {
   id: string;
   draft_id: string;
@@ -35,17 +50,19 @@ type ContentOutput = {
   caption: string | null;
   hashtags: string[];
   video_url: string | null;
+  image_url: string | null;
+  audio_mood: AudioMood | null;
   video_error: string | null;
   status: ContentOutputStatus;
   created_at: string;
 };
 
 const CONTENT_PLATFORM_FORMATS: Record<ContentPlatform, ContentOutputFormat[]> = {
-  linkedin: ["post"],
-  twitter: ["post"],
-  tiktok: ["video_script", "avatar_video", "generative_clip"],
-  instagram: ["video_script", "avatar_video", "generative_clip"],
-  facebook: ["video_script", "avatar_video", "generative_clip"],
+  linkedin: ["post", "template_image"],
+  twitter: ["post", "template_image"],
+  tiktok: ["video_script", "avatar_video", "generative_clip", "template_video", "template_image"],
+  instagram: ["video_script", "avatar_video", "generative_clip", "template_video", "template_image"],
+  facebook: ["video_script", "avatar_video", "generative_clip", "template_video", "template_image"],
 };
 
 const CONTENT_FORMAT_LABEL: Record<ContentOutputFormat, string> = {
@@ -53,6 +70,8 @@ const CONTENT_FORMAT_LABEL: Record<ContentOutputFormat, string> = {
   video_script: "Solo guion",
   avatar_video: "Avatar hablando",
   generative_clip: "Clip generativo",
+  template_image: "Imagen (gratis)",
+  template_video: "Video con texto (gratis)",
 };
 
 const CONTENT_PLATFORM_LABEL: Record<ContentPlatform, string> = {
@@ -98,6 +117,12 @@ export function OutputCard({ output, onUpdate, onDelete }: {
         </p>
       )}
 
+      {output.audio_mood && (
+        <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>
+          Audio: {AUDIO_MOOD_LABEL[output.audio_mood]}
+        </div>
+      )}
+
       {output.status === "failed" && (
         <div style={{ fontSize: 12, color: "var(--danger)", marginBottom: 8 }}>
           {output.video_error || "Falló la generación."}
@@ -106,6 +131,10 @@ export function OutputCard({ output, onUpdate, onDelete }: {
 
       {output.video_url && (
         <video src={output.video_url} controls style={{ width: "100%", maxWidth: 320, borderRadius: 6, marginBottom: 8 }} />
+      )}
+
+      {output.image_url && (
+        <img src={output.image_url} alt="" style={{ width: "100%", maxWidth: 320, borderRadius: 6, marginBottom: 8 }} />
       )}
 
       {editing ? (
@@ -201,6 +230,7 @@ type PlatformSelection = {
   format: ContentOutputFormat;
   estimatedCredits: number | null;
   estimating: boolean;
+  audioMood?: AudioMood | "auto";
 };
 
 export function ContentWizard({ agentId, platforms, initialDraft, initialStep, onClose, onDone }: {
@@ -228,6 +258,7 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
   const [selections, setSelections] = useState<PlatformSelection[]>([]);
   const [pendingPlatform, setPendingPlatform] = useState<ContentPlatform | "">("");
   const [pendingFormat, setPendingFormat] = useState<ContentOutputFormat | "">("");
+  const [pendingAudioMood, setPendingAudioMood] = useState<AudioMood | "auto">("auto");
   const [outputResults, setOutputResults] = useState<Record<number, { status: "pending" | "done" | "error"; message?: string }>>({});
 
   async function handleGenerateDraft() {
@@ -295,9 +326,22 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
     if (!pendingPlatform || !pendingFormat) return;
     if (selections.some((s) => s.platform === pendingPlatform && s.format === pendingFormat)) return;
     const needsEstimate = pendingFormat === "avatar_video" || pendingFormat === "generative_clip";
-    setSelections((prev) => [...prev, { platform: pendingPlatform, format: pendingFormat, estimatedCredits: null, estimating: needsEstimate }]);
+    // template_image/template_video son gratis siempre (sin proveedor externo) — no hace
+    // falta pegarle al API para saberlo, se muestra "Gratis" de una.
+    const isFree = pendingFormat === "template_image" || pendingFormat === "template_video";
+    setSelections((prev) => [
+      ...prev,
+      {
+        platform: pendingPlatform,
+        format: pendingFormat,
+        estimatedCredits: isFree ? 0 : null,
+        estimating: needsEstimate,
+        audioMood: pendingFormat === "template_video" ? pendingAudioMood : undefined,
+      },
+    ]);
     setPendingPlatform("");
     setPendingFormat("");
+    setPendingAudioMood("auto");
   }
 
   function removeSelection(idx: number) {
@@ -333,7 +377,13 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
           const res = await fetch(`/api/agents/${agentId}/content-outputs`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ draft_id: draft.id, platform: sel.platform, format: sel.format, confirm: true }),
+            body: JSON.stringify({
+              draft_id: draft.id,
+              platform: sel.platform,
+              format: sel.format,
+              confirm: true,
+              audio_mood: sel.audioMood,
+            }),
           });
           const data = await res.json();
           if (!res.ok) {
@@ -454,7 +504,14 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
             <p className="muted" style={{ fontSize: 13 }}>No hay plataformas configuradas. Abrí Ajustes y elegí al menos una.</p>
           ) : (
             <>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 10, alignItems: "end" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: pendingFormat === "template_video" ? "1fr 1fr 1fr auto" : "1fr 1fr auto",
+                  gap: 10,
+                  alignItems: "end",
+                }}
+              >
                 <div>
                   <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Plataforma</label>
                   <select
@@ -482,6 +539,21 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
                     ))}
                   </select>
                 </div>
+                {pendingFormat === "template_video" && (
+                  <div>
+                    <label style={{ display: "block", fontSize: 12, marginBottom: 4, color: "var(--muted)" }}>Estilo de audio</label>
+                    <select
+                      value={pendingAudioMood}
+                      onChange={(e) => setPendingAudioMood(e.target.value as AudioMood | "auto")}
+                      style={INPUT_STYLE}
+                    >
+                      <option value="auto">Automático (según tu negocio)</option>
+                      {(Object.keys(AUDIO_MOOD_LABEL) as AudioMood[]).map((m) => (
+                        <option key={m} value={m}>{AUDIO_MOOD_LABEL[m]}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <button className="btn btn-ghost" onClick={addSelection} disabled={!pendingPlatform || !pendingFormat}>+ Agregar</button>
               </div>
 
@@ -489,11 +561,31 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
                 <div style={{ display: "grid", gap: 6 }}>
                   {selections.map((sel, i) => (
                     <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: "var(--surface-3)", borderRadius: 6, fontSize: 12 }}>
-                      <span>{CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}</span>
+                      <span>
+                        {CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}
+                        {sel.format === "template_video" && (
+                          <span className="muted"> · {sel.audioMood === "auto" || !sel.audioMood ? "Audio automático" : AUDIO_MOOD_LABEL[sel.audioMood]}</span>
+                        )}
+                      </span>
                       <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                        {(sel.format === "avatar_video" || sel.format === "generative_clip") && (
-                          <span style={{ color: sel.estimatedCredits && sel.estimatedCredits > 500 ? "var(--warn)" : "var(--muted)" }}>
-                            {sel.estimating ? "calculando..." : sel.estimatedCredits !== null ? `~${sel.estimatedCredits.toLocaleString()} créditos` : ""}
+                        {sel.format !== "post" && sel.format !== "video_script" && (
+                          <span
+                            style={{
+                              color:
+                                sel.estimatedCredits === 0
+                                  ? "var(--success)"
+                                  : sel.estimatedCredits && sel.estimatedCredits > 500
+                                  ? "var(--warn)"
+                                  : "var(--muted)",
+                            }}
+                          >
+                            {sel.estimating
+                              ? "calculando..."
+                              : sel.estimatedCredits === 0
+                              ? "Gratis"
+                              : sel.estimatedCredits !== null
+                              ? `~${sel.estimatedCredits.toLocaleString()} créditos`
+                              : ""}
                           </span>
                         )}
                         <button className="btn btn-ghost" style={{ fontSize: 11, padding: "2px 8px" }} onClick={() => removeSelection(i)}>Quitar</button>
