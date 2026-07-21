@@ -7,21 +7,38 @@
 // se armaría un ciclo de imports.
 
 export type Platform = "linkedin" | "twitter" | "tiktok" | "instagram" | "facebook";
-export type ContentFormat = "post" | "video_script" | "avatar_video" | "generative_clip";
+export type ContentFormat =
+  | "post"
+  | "video_script"
+  | "avatar_video"
+  | "generative_clip"
+  | "template_image"
+  | "template_video";
 
 export const ALL_PLATFORMS: Platform[] = ["linkedin", "twitter", "tiktok", "instagram", "facebook"];
-export const ALL_FORMATS: ContentFormat[] = ["post", "video_script", "avatar_video", "generative_clip"];
+export const ALL_FORMATS: ContentFormat[] = [
+  "post",
+  "video_script",
+  "avatar_video",
+  "generative_clip",
+  "template_image",
+  "template_video",
+];
 
-// LinkedIn y Twitter/X son texto: el entregable es un post. TikTok/Instagram/Facebook
-// son video — el LLM no genera video, así que ahí el entregable base siempre es un
-// guion (video_script), que opcionalmente se manda a un proveedor externo para
-// convertirse en avatar_video (HeyGen) o generative_clip (Kling).
+// LinkedIn y Twitter/X son texto: el entregable es un post (o una imagen con texto
+// corto encima, gratis, self-hosted). TikTok/Instagram/Facebook son video — el LLM no
+// genera video, así que ahí el entregable base siempre es un guion (video_script), que
+// opcionalmente se manda a un proveedor externo pago (avatar_video vía HeyGen,
+// generative_clip vía Kling) o se renderiza gratis self-hosted (template_video, mismo
+// guion convertido en un slideshow animado con Playwright — ver
+// lib/video-providers/template-render.ts). template_image también es gratis y sirve
+// para cualquier plataforma, no solo las de video.
 export const PLATFORM_FORMATS: Record<Platform, ContentFormat[]> = {
-  linkedin: ["post"],
-  twitter: ["post"],
-  tiktok: ["video_script", "avatar_video", "generative_clip"],
-  instagram: ["video_script", "avatar_video", "generative_clip"],
-  facebook: ["video_script", "avatar_video", "generative_clip"],
+  linkedin: ["post", "template_image"],
+  twitter: ["post", "template_image"],
+  tiktok: ["video_script", "avatar_video", "generative_clip", "template_video", "template_image"],
+  instagram: ["video_script", "avatar_video", "generative_clip", "template_video", "template_image"],
+  facebook: ["video_script", "avatar_video", "generative_clip", "template_video", "template_image"],
 };
 
 export function isPlatform(v: string): v is Platform {
@@ -111,9 +128,12 @@ Llamado a la acción: ${draft.cta || "(sin CTA específico)"}
  * en vez de inventar contenido nuevo — es el caso normal del wizard. Sin `draft` el bloque
  * queda igual que antes (usado por los tests existentes con la firma de 2 argumentos).
  *
- * video_script, avatar_video y generative_clip piden EXACTAMENTE el mismo guion al LLM
- * — la diferencia entre esos tres formatos ocurre después, en código (content-outputs.ts
- * decide si el guion se guarda tal cual o se manda a un proveedor externo).
+ * video_script, avatar_video, generative_clip y template_video piden EXACTAMENTE el
+ * mismo guion al LLM — la diferencia entre esos cuatro formatos ocurre después, en
+ * código (content-outputs.ts decide si el guion se guarda tal cual, se manda a un
+ * proveedor externo pago, o se renderiza gratis self-hosted). Solo template_image pide
+ * una forma de JSON distinta (más corta, pensada para texto ENCIMA de una imagen, no
+ * un post ni una escena de video).
  */
 export function buildContentFormatInstructions(
   platform: Platform,
@@ -139,6 +159,25 @@ ${limitNote}
 Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estructura exacta:
 {
   "body": "el post completo, listo para copiar y pegar",
+  "hashtags": ["hashtag1", "hashtag2"]
+}`;
+  }
+
+  if (format === "template_image") {
+    return `${context}## Formato de salida para ${label} (imagen con texto)
+
+El entregable es el TEXTO que va a ir superpuesto sobre una imagen generada
+automáticamente (fondo con degradé de marca, sin foto real) — no un post largo ni un
+guion. Tiene que ser corto y legible a simple vista, como un cartel.
+
+1. headline: la idea central en máximo 8 palabras. Es lo más grande en la imagen.
+2. subtext: una línea de apoyo, máximo 15 palabras (o "" si el headline alcanza solo).
+3. hashtags: 2 a 4 hashtags relevantes.
+
+Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estructura exacta:
+{
+  "headline": "...",
+  "subtext": "...",
   "hashtags": ["hashtag1", "hashtag2"]
 }`;
   }

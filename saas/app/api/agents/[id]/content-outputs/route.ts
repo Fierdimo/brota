@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAgent } from "@/lib/agents";
 import { ALL_PLATFORMS, isPlatform, isContentFormat, isFormatValidForPlatform, type ContentFormat } from "@/lib/content-format";
+import { isAudioMood } from "@/lib/video-providers/template-render";
 import {
   generateOutput,
   estimateGenerationCost,
@@ -61,13 +62,14 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   const body = await req.json();
-  const { draft_id, platform, format, duration_seconds, scheduled_for, confirm } = body as {
+  const { draft_id, platform, format, duration_seconds, scheduled_for, confirm, audio_mood } = body as {
     draft_id?: string;
     platform?: string;
     format?: string;
     duration_seconds?: number;
     scheduled_for?: string;
     confirm?: boolean;
+    audio_mood?: string;
   };
 
   if (!draft_id) {
@@ -81,6 +83,9 @@ export async function POST(req: Request, { params }: Params) {
   }
   if (!isFormatValidForPlatform(platform, format)) {
     return NextResponse.json({ error: `El formato "${format}" no está disponible para "${platform}"` }, { status: 400 });
+  }
+  if (audio_mood && audio_mood !== "auto" && !isAudioMood(audio_mood)) {
+    return NextResponse.json({ error: "Estilo de audio inválido" }, { status: 400 });
   }
 
   const enabledPlatforms = (agent.config.platforms as string[]) || [];
@@ -101,6 +106,7 @@ export async function POST(req: Request, { params }: Params) {
       format,
       durationSeconds: duration_seconds,
       scheduledFor: scheduled_for || null,
+      audioMood: audio_mood && isAudioMood(audio_mood) ? audio_mood : "auto",
     });
 
     return NextResponse.json({

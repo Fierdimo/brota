@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getAdmin } from "@/lib/admin";
 import { getAgentPrompt, initAgentPrompt, agentConfigToVars } from "@/lib/prompts";
 import { runAgent } from "@/lib/runtime";
@@ -6,11 +7,22 @@ import { getCreditBalance, deductCredits } from "@/lib/subscriptions";
 import type { Agent } from "@/lib/agents";
 import { formatsForPlatform, isFormatValidForPlatform, type Platform, type ContentFormat } from "@/lib/content-format";
 import { getVideoProvider, type VideoProviderKey } from "@/lib/video-providers";
+import {
+  renderTemplateImage,
+  renderTemplateVideo,
+  suggestAudioMood,
+  type TemplateImageInput,
+  type AudioMood,
+} from "@/lib/video-providers/template-render";
 import { getContentDraftById } from "@/lib/content-drafts";
 
 export type ScriptScene = { number: number; visual: string; dialogue: string; on_screen_text: string };
 export type ScriptContent = { hook: string; scenes: ScriptScene[] };
 export type ContentOutputStatus = "draft" | "generating" | "published" | "failed";
+
+// 'template' = renderer self-hosted (Playwright/ffmpeg, ver lib/video-providers/template-render.ts),
+// no está en VideoProviderKey porque esa unión es solo para proveedores HTTP reales.
+export type StoredVideoProvider = VideoProviderKey | "template";
 
 export type ContentOutput = {
   id: string;
@@ -24,9 +36,11 @@ export type ContentOutput = {
   script_scenes: ScriptContent | null;
   caption: string | null;
   hashtags: string[];
-  video_provider: VideoProviderKey | null;
+  video_provider: StoredVideoProvider | null;
   provider_job_id: string | null;
   video_url: string | null;
+  image_url: string | null;
+  audio_mood: AudioMood | null;
   video_duration_s: number | null;
   video_credits_cost: number | null;
   video_error: string | null;
@@ -44,6 +58,17 @@ const VIDEO_CONTENT_BUCKET = "content-videos";
 
 type ParsedPost = { body?: string; hashtags?: string[] };
 type ParsedScript = { hook?: string; scenes?: ScriptScene[]; caption?: string; hashtags?: string[] };
+type ParsedImage = { headline?: string; subtext?: string; hashtags?: string[] };
+
+/** Nunca tira: si el LLM no devuelve el JSON esperado, degrada usando el texto crudo como headline. */
+export function parseImageOutput(raw: string): TemplateImageInput {
+  const parsed = parseJsonResponse<ParsedImage>(raw);
+  if (parsed?.headline) {
+    return { headline: parsed.headline, subtext: parsed.subtext ?? "", hashtags: parsed.hashtags ?? [] };
+  }
+  console.error("[content-outputs] LLM no devolvió el JSON esperado para imagen, usando texto crudo:", raw.slice(0, 200));
+  return { headline: raw.slice(0, 120), subtext: "", hashtags: [] };
+}
 
 export function renderScriptAsText(script: ScriptContent): string {
   const lines = [`HOOK: ${script.hook}`, ""];
@@ -99,6 +124,7 @@ export function scriptToVisualPrompt(script: ScriptContent): string {
 export function estimateGenerationCost(format: ContentFormat, durationSeconds = DEFAULT_VIDEO_DURATION_S): number {
   if (format === "avatar_video") return getVideoProvider("heygen").estimateCredits(durationSeconds);
   if (format === "generative_clip") return getVideoProvider("kling").estimateCredits(durationSeconds);
+  // post/video_script/template_image/template_video: sin proveedor externo, gratis.
   return 0;
 }
 
@@ -112,6 +138,7 @@ export async function generateOutput(params: {
   format: ContentFormat;
   durationSeconds?: number;
   scheduledFor?: string | null;
+  audioMood?: AudioMood | "auto" | null;
 }): Promise<{
   output: ContentOutput;
   tokens: number;
@@ -157,12 +184,30 @@ export async function generateOutput(params: {
   };
 
   const result = await runAgent(agent.id, userId, "content", vars);
-  const parsed = parseLlmOutput(result.output, format);
+
+  // template_image pide una forma de JSON distinta (headline/subtext, no hook/scenes) —
+  // parseLlmOutput no la contempla, así que se parsea aparte y se arma el "parsed" común
+  // (body/script_scenes/caption/hashtags) a mano para el resto de la función.
+  const imageInput = format === "template_image" ? parseImageOutput(result.output) : null;
+  const parsed = imageInput
+    ? {
+        body: [imageInput.headline, imageInput.subtext].filter(Boolean).join("\n"),
+        script_scenes: null as ScriptContent | null,
+        caption: imageInput.subtext || null,
+        hashtags: imageInput.hashtags,
+      }
+    : parseLlmOutput(result.output, format);
 
   const isExternalVideo = format === "avatar_video" || format === "generative_clip";
+  const isTemplateVideo = format === "template_video";
+  const isTemplateImage = format === "template_image";
+
   let videoCreditsCharged = 0;
   let providerJobId: string | null = null;
-  let videoProviderKey: VideoProviderKey | null = null;
+  let videoProviderKey: StoredVideoProvider | null = null;
+  let imageUrl: string | null = null;
+  let audioMood: AudioMood | null = null;
+  let outputStatus: ContentOutputStatus = "draft";
 
   if (isExternalVideo) {
     if (!parsed.script_scenes) {
@@ -193,6 +238,27 @@ export async function generateOutput(params: {
       console.error(`[content-outputs] No se pudo descontar créditos de video para user ${userId}:`, deduction.error);
     }
     videoCreditsCharged = estimatedCredits;
+    outputStatus = "generating";
+  } else if (isTemplateVideo) {
+    if (!parsed.script_scenes) {
+      throw new Error("El agente no devolvió un guion válido, no se puede generar el video. Reintentá.");
+    }
+    // Gratis y self-hosted: no hay provider.start() que llamar. El guion ya quedó en
+    // script_scenes — pollVideoGenerations (el worker) lo renderiza con Playwright/ffmpeg.
+    videoProviderKey = "template";
+    outputStatus = "generating";
+    // "auto"/sin elegir: se sugiere según business_type (heurística, no exacta — por eso
+    // el wizard igual deja elegir a mano). Se resuelve y se guarda ACÁ, no en el worker,
+    // porque para entonces ya no tenemos el config del agente a mano tan fácilmente.
+    audioMood =
+      params.audioMood && params.audioMood !== "auto"
+        ? params.audioMood
+        : suggestAudioMood(typeof agent.config.business_type === "string" ? agent.config.business_type : "");
+  } else if (isTemplateImage) {
+    // Rápido (una captura, no un video con duración real): se resuelve acá mismo, síncrono.
+    const buffer = await renderTemplateImage(imageInput!);
+    imageUrl = await uploadImageBuffer(buffer, userId);
+    outputStatus = "draft";
   }
 
   const { data, error } = await getAdmin()
@@ -210,10 +276,12 @@ export async function generateOutput(params: {
       hashtags: parsed.hashtags,
       video_provider: videoProviderKey,
       provider_job_id: providerJobId,
-      video_duration_s: isExternalVideo ? duration : null,
-      video_credits_cost: isExternalVideo ? videoCreditsCharged : null,
+      image_url: imageUrl,
+      audio_mood: audioMood,
+      video_duration_s: isExternalVideo || isTemplateVideo ? duration : null,
+      video_credits_cost: isExternalVideo || isTemplateVideo ? videoCreditsCharged : null,
       scheduled_for: scheduledFor || null,
-      status: isExternalVideo ? "generating" : "draft",
+      status: outputStatus,
     })
     .select()
     .single();
@@ -232,11 +300,7 @@ export async function generateOutput(params: {
 
 // ── Polling de generaciones en curso (llamado desde saas/worker.ts) ─────
 
-async function downloadAndStoreVideo(sourceUrl: string, userId: string, outputId: string): Promise<string> {
-  const res = await fetch(sourceUrl);
-  if (!res.ok) throw new Error(`No se pudo descargar el video generado (${res.status})`);
-  const buffer = Buffer.from(await res.arrayBuffer());
-
+async function uploadVideoBuffer(buffer: Buffer, userId: string, outputId: string): Promise<string> {
   const path = `${userId}/${outputId}.mp4`;
   const { error } = await getAdmin()
     .storage.from(VIDEO_CONTENT_BUCKET)
@@ -245,6 +309,26 @@ async function downloadAndStoreVideo(sourceUrl: string, userId: string, outputId
 
   const { data } = getAdmin().storage.from(VIDEO_CONTENT_BUCKET).getPublicUrl(path);
   return data.publicUrl;
+}
+
+// Mismo bucket que los videos (content-videos): no amerita un bucket aparte solo por el
+// tipo de archivo, y la ruta ya está separada por user_id.
+async function uploadImageBuffer(buffer: Buffer, userId: string): Promise<string> {
+  const path = `${userId}/${randomUUID()}.png`;
+  const { error } = await getAdmin()
+    .storage.from(VIDEO_CONTENT_BUCKET)
+    .upload(path, buffer, { contentType: "image/png", upsert: true });
+  if (error) throw error;
+
+  const { data } = getAdmin().storage.from(VIDEO_CONTENT_BUCKET).getPublicUrl(path);
+  return data.publicUrl;
+}
+
+async function downloadAndStoreVideo(sourceUrl: string, userId: string, outputId: string): Promise<string> {
+  const res = await fetch(sourceUrl);
+  if (!res.ok) throw new Error(`No se pudo descargar el video generado (${res.status})`);
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return uploadVideoBuffer(buffer, userId, outputId);
 }
 
 export async function pollVideoGenerations(): Promise<void> {
@@ -256,9 +340,37 @@ export async function pollVideoGenerations(): Promise<void> {
   if (!pending || pending.length === 0) return;
 
   for (const row of pending as ContentOutput[]) {
-    if (!row.video_provider || !row.provider_job_id) continue;
+    if (!row.video_provider) continue;
 
     try {
+      // Self-hosted: no hay HTTP que consultar, el render+conversión ocurre acá mismo
+      // (por eso tarda: bloquea este tick del poll hasta terminar — ver nota de
+      // capacidad en el plan, aceptable a la escala actual).
+      if (row.video_provider === "template") {
+        if (!row.script_scenes) {
+          await getAdmin()
+            .from("content_outputs")
+            .update({
+              status: "failed",
+              video_error: "Falta el guion para renderizar el video",
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", row.id);
+          continue;
+        }
+
+        const duration = row.video_duration_s || DEFAULT_VIDEO_DURATION_S;
+        const buffer = await renderTemplateVideo(row.script_scenes, duration, row.audio_mood || "ambient");
+        const storedUrl = await uploadVideoBuffer(buffer, row.user_id, row.id);
+        await getAdmin()
+          .from("content_outputs")
+          .update({ status: "draft", video_url: storedUrl, updated_at: new Date().toISOString() })
+          .eq("id", row.id);
+        continue;
+      }
+
+      if (!row.provider_job_id) continue;
+
       const provider = getVideoProvider(row.video_provider);
       const status = await provider.checkStatus(row.provider_job_id);
 
@@ -278,7 +390,7 @@ export async function pollVideoGenerations(): Promise<void> {
         .update({ status: "draft", video_url: storedUrl, updated_at: new Date().toISOString() })
         .eq("id", row.id);
     } catch (err) {
-      console.error(`[content-outputs] Error consultando estado del video ${row.id}:`, err);
+      console.error(`[content-outputs] Error procesando video ${row.id}:`, err);
     }
   }
 }

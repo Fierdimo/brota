@@ -9,14 +9,20 @@ import {
 } from "@/lib/content-format";
 
 describe("formatsForPlatform", () => {
-  it("linkedin y twitter solo ofrecen post de texto", () => {
-    expect(formatsForPlatform("linkedin")).toEqual(["post"]);
-    expect(formatsForPlatform("twitter")).toEqual(["post"]);
+  it("linkedin y twitter ofrecen post de texto + imagen gratis", () => {
+    expect(formatsForPlatform("linkedin")).toEqual(["post", "template_image"]);
+    expect(formatsForPlatform("twitter")).toEqual(["post", "template_image"]);
   });
 
-  it("tiktok, instagram y facebook ofrecen guion + los dos proveedores de video", () => {
+  it("tiktok, instagram y facebook ofrecen guion + los dos proveedores pagos + los dos gratis", () => {
     for (const platform of ["tiktok", "instagram", "facebook"] as const) {
-      expect(formatsForPlatform(platform)).toEqual(["video_script", "avatar_video", "generative_clip"]);
+      expect(formatsForPlatform(platform)).toEqual([
+        "video_script",
+        "avatar_video",
+        "generative_clip",
+        "template_video",
+        "template_image",
+      ]);
     }
   });
 });
@@ -53,14 +59,22 @@ describe("buildContentFormatInstructions", () => {
     expect(buildContentFormatInstructions("twitter", "post")).toMatch(/280 caracteres/);
   });
 
-  it("video_script/avatar_video/generative_clip piden el MISMO guion (hook+scenes+caption)", () => {
-    for (const format of ["video_script", "avatar_video", "generative_clip"] as const) {
+  it("video_script/avatar_video/generative_clip/template_video piden el MISMO guion (hook+scenes+caption)", () => {
+    for (const format of ["video_script", "avatar_video", "generative_clip", "template_video"] as const) {
       const block = buildContentFormatInstructions("tiktok", format);
       expect(block).toContain('"hook"');
       expect(block).toContain('"scenes"');
       expect(block).toContain('"caption"');
       expect(block).toMatch(/NO podés\s+generar un video/);
     }
+  });
+
+  it("template_image: pide JSON con headline/subtext, sin mencionar escenas ni video", () => {
+    const block = buildContentFormatInstructions("linkedin", "template_image");
+    expect(block).toContain('"headline"');
+    expect(block).toContain('"subtext"');
+    expect(block).not.toContain("scenes");
+    expect(block).not.toMatch(/NO podés\s+generar un video/);
   });
 
   it("sin libreto (2 argumentos) no antepone ningún bloque de contexto", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseLlmOutput, scriptToAvatarText, scriptToVisualPrompt, estimateGenerationCost } from "@/lib/content-outputs";
+import { parseLlmOutput, parseImageOutput, scriptToAvatarText, scriptToVisualPrompt, estimateGenerationCost } from "@/lib/content-outputs";
 
 const VALID_SCRIPT_JSON = JSON.stringify({
   hook: "¿Sabías que...?",
@@ -43,6 +43,29 @@ describe("parseLlmOutput", () => {
   });
 });
 
+describe("parseImageOutput", () => {
+  it("extrae headline/subtext/hashtags del JSON", () => {
+    const raw = JSON.stringify({ headline: "Abrimos sábados", subtext: "Reservá tu turno", hashtags: ["promo"] });
+    const parsed = parseImageOutput(raw);
+    expect(parsed.headline).toBe("Abrimos sábados");
+    expect(parsed.subtext).toBe("Reservá tu turno");
+    expect(parsed.hashtags).toEqual(["promo"]);
+  });
+
+  it("tolera \\`\\`\\`json alrededor del JSON (parseJsonResponse ya lo limpia)", () => {
+    const wrapped = "```json\n" + JSON.stringify({ headline: "Nuevo menú", subtext: "", hashtags: [] }) + "\n```";
+    const parsed = parseImageOutput(wrapped);
+    expect(parsed.headline).toBe("Nuevo menú");
+  });
+
+  it("degrada usando el texto crudo como headline si el LLM no devolvió el JSON esperado", () => {
+    const parsed = parseImageOutput("esto no es JSON para nada");
+    expect(parsed.headline).toBe("esto no es JSON para nada");
+    expect(parsed.subtext).toBe("");
+    expect(parsed.hashtags).toEqual([]);
+  });
+});
+
 describe("scriptToAvatarText / scriptToVisualPrompt", () => {
   const script = {
     hook: "¿Sabías que...?",
@@ -72,6 +95,11 @@ describe("estimateGenerationCost", () => {
   it("post y video_script no tienen costo de proveedor externo", () => {
     expect(estimateGenerationCost("post")).toBe(0);
     expect(estimateGenerationCost("video_script")).toBe(0);
+  });
+
+  it("template_image y template_video son gratis (self-hosted, sin proveedor externo)", () => {
+    expect(estimateGenerationCost("template_image")).toBe(0);
+    expect(estimateGenerationCost("template_video")).toBe(0);
   });
 
   it("avatar_video y generative_clip cobran créditos > 0, escalando con la duración", () => {
