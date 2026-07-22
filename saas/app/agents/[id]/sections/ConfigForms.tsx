@@ -182,13 +182,282 @@ export function InvoiceConfig({ config, onChange }: { config: Record<string, unk
   );
 }
 
-export function LeadGenConfig() {
+// ── Config: LeadGen (negocio + estrategia de extracción) ──────
+
+type ExtractionStrategy = {
+  queries: string[];
+  sources: string[];
+  signals: string[];
+  opportunity_type: string;
+  opportunity_label: string;
+  estimated_value_min: number;
+  estimated_value_max: number;
+  reasoning: string;
+};
+
+type Area = {
+  id: string;
+  business_type: string;
+  business_name: string;
+  city: string;
+  description: string;
+  objective: string;
+  fit_threshold: number;
+  webhook_url: string | null;
+  webhook_active: boolean;
+  whatsapp_active: boolean;
+  telegram_active: boolean;
+  telegram_chat_id: string | null;
+  extraction_strategy: ExtractionStrategy | null;
+};
+
+const OBJECTIVES = [
+  { value: "agendar_citas", label: "Agendar citas" },
+  { value: "cotizar", label: "Cotizar proyectos/obras" },
+  { value: "vender", label: "Vender productos" },
+  { value: "captar_clientes", label: "Captar clientes" },
+];
+
+/**
+ * `agents.area_id` conectaba con `areas` desde el schema original, pero nada lo usaba:
+ * crear un agente nunca creaba ni linkeaba la fila, así que esto se configuraba en
+ * /settings, una página aparte sin relación con el agente puntual (ver migración 032).
+ * Ahora vive acá, igual que el resto de los tipos — el primer Guardar crea el Área y la
+ * linkea (lib/area.ts → saveAreaForAgent).
+ */
+export function LeadGenConfig({ agentId }: { agentId: string }) {
+  const [area, setArea] = useState<Area | null>(null);
+  const [form, setForm] = useState<Partial<Area>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  async function load() {
+    const res = await fetch(`/api/agents/${agentId}/area`);
+    const data = await res.json();
+    setArea(data.area);
+    setForm(data.area || {});
+    setLoading(false);
+  }
+
+  useEffect(() => { load(); }, [agentId]);
+
+  async function save() {
+    if (!form.business_type) {
+      setMsg("El tipo de negocio es obligatorio");
+      return;
+    }
+    setSaving(true);
+    setMsg("");
+    const res = await fetch(`/api/agents/${agentId}/area`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(form),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setArea(data.area);
+      setForm(data.area);
+      setMsg("Guardado");
+    } else {
+      setMsg(data.error || "Error guardando");
+    }
+    setSaving(false);
+  }
+
+  async function generateStrategy() {
+    if (!area) return;
+    setGenerating(true);
+    setMsg("Generando estrategia con IA...");
+    const res = await fetch("/api/area/strategy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ area_id: area.id }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setMsg("Estrategia generada");
+      await load();
+    } else {
+      setMsg(data.error || "Error generando la estrategia");
+    }
+    setGenerating(false);
+  }
+
+  async function extractLeads() {
+    if (!area) return;
+    setExtracting(true);
+    setMsg("Extrayendo leads...");
+    const res = await fetch("/api/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ area_id: area.id }),
+    });
+    const data = await res.json();
+    setMsg(res.ok ? `${data.total_effective} leads efectivos guardados y entregados` : (data.error || "Error extrayendo leads"));
+    setExtracting(false);
+  }
+
+  if (loading) return <p className="muted">Cargando configuración...</p>;
+
   return (
-    <div style={{ padding: 16, background: "var(--surface-2)", borderRadius: 8, fontSize: 13 }}>
-      <p>El agente LeadGen se configura desde <Link href="/settings" style={{ color: "var(--brand)" }}>Área de negocio</Link>.</p>
-      <p className="muted" style={{ marginTop: 8 }}>
-        Define tu giro, ciudad, objetivos y umbrales de fit score para que el agente capture los mejores leads.
-      </p>
+    <div style={{ display: "grid", gap: 16 }}>
+      <div className="field-grid">
+        <div>
+          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Tipo de negocio</label>
+          <input
+            type="text"
+            value={form.business_type || ""}
+            onChange={(e) => setForm({ ...form, business_type: e.target.value })}
+            placeholder="ej: clínica dental, constructora, despacho contable"
+            style={INPUT_STYLE}
+          />
+        </div>
+        <div>
+          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Nombre del negocio</label>
+          <input
+            type="text"
+            value={form.business_name || ""}
+            onChange={(e) => setForm({ ...form, business_name: e.target.value })}
+            placeholder="ej: DentalCare Bogotá"
+            style={INPUT_STYLE}
+          />
+        </div>
+        <div>
+          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Ciudad</label>
+          <input
+            type="text"
+            value={form.city || ""}
+            onChange={(e) => setForm({ ...form, city: e.target.value })}
+            placeholder="ej: Bogotá"
+            style={INPUT_STYLE}
+          />
+        </div>
+        <div>
+          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Objetivo</label>
+          <select
+            value={form.objective || ""}
+            onChange={(e) => setForm({ ...form, objective: e.target.value })}
+            style={INPUT_STYLE}
+          >
+            <option value="">Elegir...</option>
+            {OBJECTIVES.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="field-wide">
+          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>¿Qué ofrecés? (descripción)</label>
+          <input
+            type="text"
+            value={form.description || ""}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            placeholder="ej: limpiezas dentales, brackets, implantes"
+            style={INPUT_STYLE}
+          />
+        </div>
+        <div>
+          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Fit mínimo (0-100)</label>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={form.fit_threshold ?? 70}
+            onChange={(e) => setForm({ ...form, fit_threshold: Number(e.target.value) })}
+            style={INPUT_STYLE}
+          />
+        </div>
+      </div>
+
+      <div>
+        <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Entrega de leads</label>
+        <div style={{ display: "grid", gap: 8 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={form.webhook_active || false}
+              onChange={(e) => setForm({ ...form, webhook_active: e.target.checked })}
+            />
+            Webhook
+          </label>
+          {form.webhook_active && (
+            <input
+              type="text"
+              value={form.webhook_url || ""}
+              onChange={(e) => setForm({ ...form, webhook_url: e.target.value })}
+              placeholder="https://tu-crm.com/webhook"
+              style={INPUT_STYLE}
+            />
+          )}
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={form.whatsapp_active || false}
+              onChange={(e) => setForm({ ...form, whatsapp_active: e.target.checked })}
+            />
+            WhatsApp
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+            <input
+              type="checkbox"
+              checked={form.telegram_active || false}
+              onChange={(e) => setForm({ ...form, telegram_active: e.target.checked })}
+            />
+            Telegram
+          </label>
+          {form.telegram_active && (
+            <input
+              type="text"
+              value={form.telegram_chat_id || ""}
+              onChange={(e) => setForm({ ...form, telegram_chat_id: e.target.value })}
+              placeholder="Chat ID (@userinfobot o @getmyid_bot)"
+              style={INPUT_STYLE}
+            />
+          )}
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn" onClick={save} disabled={saving}>
+          {saving ? "Guardando..." : "Guardar"}
+        </button>
+        {area && (
+          <button className="btn btn-ghost" onClick={generateStrategy} disabled={generating}>
+            {generating ? "Generando..." : "Generar estrategia"}
+          </button>
+        )}
+        {area && (
+          <button className="btn btn-ghost" onClick={extractLeads} disabled={extracting}>
+            {extracting ? "Extrayendo..." : "Extraer leads"}
+          </button>
+        )}
+        <Link href="/leads" className="btn btn-ghost" style={{ textDecoration: "none", marginLeft: "auto" }}>
+          Ver pipeline
+        </Link>
+      </div>
+
+      {msg && <p className="muted" style={{ fontSize: 13 }}>{msg}</p>}
+
+      {area?.extraction_strategy && (
+        <div style={{ padding: 12, background: "var(--surface-2)", borderRadius: 8, fontSize: 13 }}>
+          <div className="muted">Estrategia actual</div>
+          <p style={{ marginTop: 4 }}>{area.extraction_strategy.reasoning}</p>
+          <p style={{ marginTop: 8 }}>
+            <span className="muted">Queries:</span> {area.extraction_strategy.queries.join(", ")}
+          </p>
+          <p style={{ marginTop: 4 }}>
+            <span className="muted">Fuentes:</span> {area.extraction_strategy.sources.join(", ")}
+          </p>
+          {area.extraction_strategy.opportunity_label && (
+            <p style={{ marginTop: 4 }}>
+              <span className="muted">Oportunidad:</span> {area.extraction_strategy.opportunity_label}{" "}
+              (${area.extraction_strategy.estimated_value_min}-${area.extraction_strategy.estimated_value_max} USD)
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

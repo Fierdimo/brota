@@ -14,6 +14,7 @@ import { PromptTab } from "./sections/PromptTab";
 import { DocumentsTab } from "./sections/DocumentsTab";
 import { TicketsTab } from "./sections/TicketsTab";
 import { ContentPiecesTab } from "./sections/ContentPieces";
+import { LeadsPipelineTab } from "./sections/LeadsPipelineTab";
 import { ConversationsTab } from "./sections/ConversationsTab";
 import { TestTab } from "./sections/TestTab";
 import { APITab } from "./sections/APITab";
@@ -145,12 +146,13 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   const showConversations = can("conversations");
   const showTickets = can("tickets");
   const showContent = can("contentPieces");
+  const showLeadPipeline = can("leadPipeline");
   const showChatTest = can("chatTest");
 
   // La sección de integraciones existe siempre porque la API es una superficie
   // genérica y además guarda claves ya emitidas: esconderla dejaría
   // credenciales huérfanas, sin pantalla donde revocarlas.
-  const activityPanels = [showConversations, showTickets, showContent].filter(Boolean).length;
+  const activityPanels = [showConversations, showTickets, showContent, showLeadPipeline].filter(Boolean).length;
   const hasActivity = activityPanels > 0;
 
   const sections = [
@@ -303,7 +305,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                   icon="settings"
                 />
                 <CardBody>
-                  {agent.type === "leadgen" && <LeadGenConfig />}
+                  {agent.type === "leadgen" && <LeadGenConfig agentId={id} />}
                   {agent.type === "support" && <SupportConfig config={config} onChange={setConfig} />}
                   {agent.type === "content" && <ContentConfig config={config} onChange={setConfig} />}
                   {agent.type === "research" && <ResearchConfig config={config} onChange={setConfig} />}
@@ -384,6 +386,11 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
               {showContent && (
                 <Panel single={activityPanels === 1} title="Piezas de contenido" subtitle="Libretos y videos generados." icon="content">
                   <ContentPiecesTab agentId={id} platforms={(config.platforms as string[]) || []} />
+                </Panel>
+              )}
+              {showLeadPipeline && (
+                <Panel single={activityPanels === 1} title="Pipeline de leads" subtitle="Prospectos capturados por este agente." icon="pipeline">
+                  <LeadsPipelineTab agentId={id} />
                 </Panel>
               )}
             </div>

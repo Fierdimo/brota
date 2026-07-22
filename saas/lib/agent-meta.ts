@@ -126,6 +126,7 @@ export type AgentCapability =
   | "conversations"
   | "tickets"
   | "contentPieces"
+  | "leadPipeline"   // el pipeline de leads que produce este agente
   | "chatTest";      // el chat de prueba: solo sirve si el agente conversa
 
 /**
@@ -142,7 +143,7 @@ export type AgentCapability =
  */
 const CAPABILITIES: Record<AgentType, AgentCapability[]> = {
   // Extrae negocios y arma pipeline. No conversa: empuja contactos al CRM.
-  leadgen: ["crm"],
+  leadgen: ["crm", "leadPipeline"],
 
   // El único que hace el recorrido completo: conversa, escala a ticket y agenda.
   support: ["messaging", "crm", "calendar", "conversations", "tickets", "chatTest"],

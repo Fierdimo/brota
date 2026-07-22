@@ -97,7 +97,7 @@ export default function LeadsPage() {
         subtitle="Prospectos capturados por el agente LeadGen."
         action={
           <ButtonLink href="/settings" variant="ghost" icon="settings">
-            Configurar área
+            Configurar agente
           </ButtonLink>
         }
       />
@@ -162,12 +162,12 @@ export default function LeadsPage() {
             text={
               filter
                 ? "Probá con otro estado del pipeline."
-                : "Configurá tu área de negocio y dejá que el agente LeadGen extraiga tus primeros prospectos."
+                : "Configurá tu agente LeadGen y dejá que extraiga tus primeros prospectos."
             }
             action={
               filter
                 ? <button className="btn btn-ghost" onClick={() => setFilter("")}>Ver todos</button>
-                : <ButtonLink href="/settings" icon="settings">Configurar área</ButtonLink>
+                : <ButtonLink href="/settings" icon="settings">Configurar agente</ButtonLink>
             }
           />
         </Card>

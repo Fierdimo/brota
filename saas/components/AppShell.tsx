@@ -54,17 +54,13 @@ const SECTIONS: NavSection[] = [
     title: "Cuenta",
     items: [
       { href: "/planes", label: "Planes y créditos", icon: "plans" },
-      { href: "/settings/knowledge", label: "Conocimiento", icon: "knowledge" },
-      { href: "/settings", label: "Configuración", icon: "settings" },
     ],
   },
 ];
 
 function isActive(pathname: string, href: string) {
-  // /agents/new no debe encender también /agents, y /settings no debe
-  // encenderse cuando estás en /settings/knowledge.
+  // /agents/new no debe encender también /agents.
   if (href === "/agents") return pathname === "/agents" || /^\/agents\/(?!new$)/.test(pathname);
-  if (href === "/settings") return pathname === "/settings";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
