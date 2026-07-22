@@ -346,7 +346,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                     subtitle="Por dónde le escriben tus clientes."
                     icon="messageSquare"
                   />
-                  <CardBody><ChannelsTab agentId={id} /></CardBody>
+                  <CardBody><ChannelsTab agentId={id} agentType={agent.type} /></CardBody>
                 </Card>
               )}
 

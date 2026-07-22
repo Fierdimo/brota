@@ -36,7 +36,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true });
     }
 
-    const botToken = await getTelegramBotToken(agent.user_id);
+    const botToken = await getTelegramBotToken(agent.user_id, agent.id);
     if (!botToken) {
       return NextResponse.json({ ok: true });
     }
@@ -98,14 +98,25 @@ async function getAgentById(agentId: string) {
   return data;
 }
 
-async function getTelegramBotToken(userId: string) {
-  const { data } = await getAdmin()
+// Mismo criterio de fallback que getWhatsAppData (webhook de whatsapp).
+async function getTelegramBotToken(userId: string, agentId: string) {
+  const { data: scoped } = await getAdmin()
     .from("user_integrations")
     .select("credentials")
     .eq("user_id", userId)
     .eq("provider", "telegram")
+    .eq("agent_id", agentId)
     .eq("status", "active")
-    .single();
+    .maybeSingle();
+
+  const data = scoped ?? (await getAdmin()
+    .from("user_integrations")
+    .select("credentials")
+    .eq("user_id", userId)
+    .eq("provider", "telegram")
+    .is("agent_id", null)
+    .eq("status", "active")
+    .maybeSingle()).data;
 
   return (data?.credentials as { bot_token: string })?.bot_token || null;
 }

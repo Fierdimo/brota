@@ -5,7 +5,15 @@ import type { AgentType, AgentPrompt, KnowledgeDoc, Conversation, TestUsage } fr
 import { INPUT_STYLE } from "../types";
 import { IconBox } from "@/components/ui";
 
-export function ChannelsTab({ agentId }: { agentId: string }) {
+// LeadGen le escribe en frío a prospectos (ver lib/leadgen-outreach.ts): si comparte
+// número/bot con Support, una respuesta del prospecto podía terminar en la conversación
+// de Support (ver migración 033). Por eso LeadGen siempre guarda sus credenciales
+// propias (agent_id), en vez de compartidas — los demás tipos siguen compartiendo por
+// default, no hace falta que nadie reconfigure nada.
+const AGENT_SCOPED_TYPES = new Set(["leadgen"]);
+
+export function ChannelsTab({ agentId, agentType }: { agentId: string; agentType?: string }) {
+  const scopeToAgent = agentType ? AGENT_SCOPED_TYPES.has(agentType) : false;
   const [channels, setChannels] = useState<any[]>([]);
   const [integrations, setIntegrations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,7 +36,7 @@ export function ChannelsTab({ agentId }: { agentId: string }) {
   // Cargar datos
   useEffect(() => {
     Promise.all([
-      fetch("/api/integrations").then(r => r.json()),
+      fetch(`/api/integrations?agent_id=${agentId}`).then(r => r.json()),
       fetch(`/api/agents/${agentId}/channels`).then(r => r.json()),
       fetch("/api/whatsapp-line").then(r => r.json()),
     ]).then(([intData, chData, waData]) => {
@@ -73,6 +81,7 @@ export function ChannelsTab({ agentId }: { agentId: string }) {
         body: JSON.stringify({
           provider: "telegram",
           credentials: { bot_token: tgToken },
+          ...(scopeToAgent ? { agent_id: agentId } : {}),
         }),
       });
       if (!res.ok) throw new Error("Error guardando credenciales");
@@ -100,6 +109,7 @@ export function ChannelsTab({ agentId }: { agentId: string }) {
         body: JSON.stringify({
           provider: "whatsapp",
           credentials: { phone_number_id: waPhone, access_token: waToken },
+          ...(scopeToAgent ? { agent_id: agentId } : {}),
         }),
       });
       if (!res.ok) throw new Error("Error guardando credenciales");

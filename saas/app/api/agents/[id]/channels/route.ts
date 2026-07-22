@@ -65,17 +65,33 @@ export async function POST(req: Request, { params }: Params) {
     return NextResponse.json({ error: "Canal inválido" }, { status: 400 });
   }
 
-  // Buscar integración del usuario para este provider
+  // Buscar integración del usuario para este provider — preferir la propia de este
+  // agente, si no hay caer a la compartida (agent_id null). Mismo criterio que los
+  // webhooks (ver getWhatsAppData/getTelegramBotToken).
   let finalIntegrationId = integration_id;
   if (!finalIntegrationId) {
-    const { data: integration } = await getAdmin()
+    const provider = channel === "whatsapp" ? "whatsapp" : channel === "telegram" ? "telegram" : channel;
+    const { data: scoped } = await getAdmin()
       .from("user_integrations")
       .select("id")
       .eq("user_id", user.id)
-      .eq("provider", channel === "whatsapp" ? "whatsapp" : channel === "telegram" ? "telegram" : channel)
+      .eq("provider", provider)
+      .eq("agent_id", id)
       .eq("status", "active")
-      .single();
-    finalIntegrationId = integration?.id || null;
+      .maybeSingle();
+    if (scoped) {
+      finalIntegrationId = scoped.id;
+    } else {
+      const { data: shared } = await getAdmin()
+        .from("user_integrations")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("provider", provider)
+        .is("agent_id", null)
+        .eq("status", "active")
+        .maybeSingle();
+      finalIntegrationId = shared?.id || null;
+    }
   }
 
   // Upsert: un canal por agente

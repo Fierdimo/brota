@@ -65,20 +65,35 @@ export async function PUT(req: Request) {
     updateData.phone_number = phone_number;
     updateData.activated_at = new Date().toISOString();
 
-    // Also create/update the user's WhatsApp integration
-    const { error: intError } = await getAdmin()
+    // Crear/actualizar la integración de WhatsApp del usuario para ESE agente puntual
+    // (la solicitud ya nace atada a un agent_id — ver ChannelsTab.tsx requestWhatsAppLine).
+    // Sin onConflict: el índice que respalda esto es parcial (migración 033), PostgREST
+    // no puede targetearlo — SELECT-then-INSERT/UPDATE explícito, igual que en
+    // /api/integrations.
+    const { data: existingInt } = await getAdmin()
       .from("user_integrations")
-      .upsert({
-        user_id: request.user_id,
-        provider: "whatsapp",
-        credentials: {
-          phone_number_id: "PENDING_SETUP",
-          access_token: "PENDING_SETUP",
-        },
-        config: { phone_number },
-        platform_provided: true,
-        status: "active",
-      }, { onConflict: "user_id,provider" });
+      .select("id")
+      .eq("user_id", request.user_id)
+      .eq("provider", "whatsapp")
+      .eq("agent_id", request.agent_id)
+      .maybeSingle();
+
+    const integrationPayload = {
+      user_id: request.user_id,
+      provider: "whatsapp",
+      agent_id: request.agent_id,
+      credentials: {
+        phone_number_id: "PENDING_SETUP",
+        access_token: "PENDING_SETUP",
+      },
+      config: { phone_number },
+      platform_provided: true,
+      status: "active",
+    };
+
+    const { error: intError } = existingInt
+      ? await getAdmin().from("user_integrations").update(integrationPayload).eq("id", existingInt.id)
+      : await getAdmin().from("user_integrations").insert(integrationPayload);
 
     if (intError) {
       console.error("Error creating WhatsApp integration:", intError);

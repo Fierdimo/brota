@@ -6,6 +6,7 @@ import { agentConfigToVars } from "@/lib/prompts";
 import {
   verifyWhatsAppWebhook,
   parseWhatsAppMessage,
+  getWhatsAppCredentialsForAgent,
 } from "@/lib/channels/whatsapp";
 
 const VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || "growth-plan-verify";
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
     }
 
     // Obtener credenciales de WhatsApp del usuario
-    const whatsappData = await getWhatsAppData(agent.user_id);
+    const whatsappData = await getWhatsAppCredentialsForAgent(agent.user_id, agent.id);
     if (!whatsappData) {
       return NextResponse.json({ ok: true });
     }
@@ -125,26 +126,6 @@ async function getAgentById(agentId: string) {
 
   if (!data || data.status !== "active") return null;
   return data;
-}
-
-async function getWhatsAppData(userId: string) {
-  const { data } = await getAdmin()
-    .from("user_integrations")
-    .select("credentials, platform_provided")
-    .eq("user_id", userId)
-    .eq("provider", "whatsapp")
-    .eq("status", "active")
-    .single();
-
-  if (!data?.credentials) return null;
-
-  const creds = data.credentials as { phone_number_id: string; access_token: string };
-  if (!creds.phone_number_id || !creds.access_token) return null;
-
-  return {
-    credentials: creds,
-    platformProvided: data.platform_provided || false,
-  };
 }
 
 async function agentHasChannel(agentId: string, channel: string) {
