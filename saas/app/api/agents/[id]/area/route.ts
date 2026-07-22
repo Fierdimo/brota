@@ -46,6 +46,8 @@ export async function PUT(req: Request, { params }: Params) {
     whatsapp_active: body.whatsapp_active,
     telegram_active: body.telegram_active,
     telegram_chat_id: body.telegram_chat_id,
+    whatsapp_template_name: body.whatsapp_template_name,
+    whatsapp_template_lang: body.whatsapp_template_lang,
   });
 
   return NextResponse.json({ area });

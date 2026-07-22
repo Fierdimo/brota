@@ -37,6 +37,9 @@ import {
   isContentFormat,
   type ApprovedDraftContext,
 } from "@/lib/content-format";
+import { buildOutreachInstructions } from "@/lib/leadgen-outreach";
+import { getLeadByConversationId } from "@/lib/leads";
+import { getAreaAdmin } from "@/lib/area";
 
 // ── Memoria por conversación ──────────────────────────────────
 
@@ -274,6 +277,28 @@ export async function runAgent(
       systemPrompt,
       buildContentFormatInstructions(vars.platform, vars.format, draftContext)
     );
+  }
+
+  // 2b3. LeadGen: continuar la conversación de contacto saliente (ver
+  // lib/leadgen-outreach.ts). No hay un vars.stage explícito como en Content — este
+  // turno llega por el webhook genérico de WhatsApp (el mismo camino que Support), que
+  // no sabe nada de leads. La única señal disponible es la conversación: si tiene un
+  // lead asociado (getOrCreateConversation la creó así en /api/extract), es un turno de
+  // outreach. Sin lead asociado, no se inyecta nada — un agente leadgen sin este bloque
+  // simplemente no tiene instrucciones de conversación (no debería recibir mensajes por
+  // otra vía, ya que no tiene capability de "conversar" fuera de este flujo).
+  if (type === "leadgen" && options?.conversationId) {
+    const lead = await getLeadByConversationId(options.conversationId);
+    if (lead) {
+      const area = await getAreaAdmin(lead.area_id);
+      systemPrompt = injectIntoSystemPrompt(systemPrompt, buildOutreachInstructions({
+        leadName: lead.nombre,
+        painPoints: lead.pain_points ?? [],
+        opportunityDetail: lead.opportunity_detail,
+        businessName: area?.business_name || "",
+        businessDescription: area?.description || "",
+      }));
+    }
   }
 
   // 2c. Inyectar memoria de la conversación

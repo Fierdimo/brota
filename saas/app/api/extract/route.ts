@@ -4,13 +4,15 @@ import { getAdmin } from "@/lib/admin";
 import { getArea } from "@/lib/area";
 import { extractLeads } from "@/lib/extract";
 import { analyzeLeads } from "@/lib/ai/analyze";
-import { saveLeads, type LeadInsert } from "@/lib/leads";
+import { saveLeads, markLeadContacted, markLeadContactFailed, markLeadPendingTemplate, type LeadInsert } from "@/lib/leads";
 import { deliverLead } from "@/lib/delivery";
 import { getNicheMemory, saveStrategy, recordExtraction } from "@/lib/memory";
 import { buildKnowledgeContext } from "@/lib/knowledge/inject";
 import { getAccount } from "@/lib/account";
 import { getCreditBalance, deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
 import { newUsage, totalTokens } from "@/lib/ai/llm";
+import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
+import { sendWhatsAppTemplateMessage, getWhatsAppCredentialsForAgent } from "@/lib/channels/whatsapp";
 
 /** Techo de leads por corrida. El límite real es el saldo de créditos. */
 const LEADS_PER_RUN = 15;
@@ -118,6 +120,8 @@ export async function POST(req: Request) {
     pipeline_state: "nuevo",
     source: l.source || "places",
     delivered_to: [],
+    first_message: l.first_message || null,
+    contact_link: l.contact_link || null,
   }));
 
   const saved = await saveLeads(inserts);
@@ -158,10 +162,62 @@ export async function POST(req: Request) {
     }
   }
 
-  // 9. Registrar en memoria del nicho
+  // 9. Contacto automático al prospecto (distinto del paso 8: eso avisa al dueño, esto
+  // le escribe al lead). Solo corre si el agente tiene WhatsApp propio conectado
+  // (migración 033) y una plantilla de Meta configurada — sin eso, cada lead queda
+  // marcado "pendiente_plantilla" en vez de intentar un envío que la API rechazaría.
+  const { data: leadgenAgent } = await getAdmin()
+    .from("agents")
+    .select("id")
+    .eq("user_id", user.id)
+    .eq("type", "leadgen")
+    .eq("area_id", area.id)
+    .maybeSingle();
+
+  const whatsappCreds = leadgenAgent
+    ? await getWhatsAppCredentialsForAgent(user.id, leadgenAgent.id)
+    : null;
+
+  for (const lead of saved) {
+    if (!lead.first_message) continue;
+    const phone = lead.contact_link?.channel === "whatsapp" ? lead.contact_link.value : lead.telefono;
+    if (!phone) continue;
+
+    if (!leadgenAgent || !whatsappCreds || !area.whatsapp_template_name) {
+      await markLeadPendingTemplate(lead.id);
+      continue;
+    }
+
+    try {
+      const conversation = await getOrCreateConversation(user.id, leadgenAgent.id, "whatsapp", phone);
+      if (!conversation) throw new Error("No se pudo crear la conversación");
+
+      const sent = await sendWhatsAppTemplateMessage(
+        phone,
+        area.whatsapp_template_name,
+        area.whatsapp_template_lang || "es",
+        [lead.nombre, area.business_name, lead.first_message],
+        whatsappCreds.credentials,
+      );
+
+      if (!sent.success) {
+        await markLeadContactFailed(lead.id, sent.error || "Error desconocido enviando la plantilla");
+        continue;
+      }
+
+      // Se guarda como si el agente lo hubiera dicho: cuando el prospecto responda, el
+      // historial ya tiene la apertura y el LLM (stage=outreach) no la repite.
+      await saveMessage(conversation.id, "assistant", lead.first_message);
+      await markLeadContacted(lead.id, { conversationId: conversation.id });
+    } catch (err) {
+      await markLeadContactFailed(lead.id, err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  // 10. Registrar en memoria del nicho
   await recordExtraction(area.business_type, leads.length, effective.length);
 
-  // 10. Cobrar créditos por lo realmente analizado
+  // 11. Cobrar créditos por lo realmente analizado
   //
   // Se cobra por análisis y no por extracción: antes `incrementUsage` sumaba 1
   // por corrida, así que analizar 1 lead y analizar 15 costaba lo mismo. Cada

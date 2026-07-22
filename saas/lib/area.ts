@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getAdmin } from "@/lib/admin";
 import type { ExtractionStrategy } from "@/lib/ai/strategy";
 
 export type Area = {
@@ -16,6 +17,8 @@ export type Area = {
   telegram_active: boolean;
   telegram_chat_id: string | null;
   extraction_strategy: ExtractionStrategy | null;
+  whatsapp_template_name: string | null;
+  whatsapp_template_lang: string;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -38,6 +41,17 @@ export async function getArea(areaId: string): Promise<Area | null> {
     .select("*")
     .eq("id", areaId)
     .single();
+  return data;
+}
+
+// Variante admin: para código que corre sin sesión de usuario (runtime.ts procesando un
+// turno en background) — createClient() no tiene cookies de sesión que leer ahí.
+export async function getAreaAdmin(areaId: string): Promise<Area | null> {
+  const { data } = await getAdmin()
+    .from("areas")
+    .select("*")
+    .eq("id", areaId)
+    .maybeSingle();
   return data;
 }
 
@@ -77,6 +91,8 @@ export async function saveAreaForAgent(
     whatsapp_active?: boolean;
     telegram_active?: boolean;
     telegram_chat_id?: string;
+    whatsapp_template_name?: string;
+    whatsapp_template_lang?: string;
   },
 ): Promise<Area> {
   const supabase = await createClient();
@@ -111,6 +127,8 @@ export async function upsertArea(
     whatsapp_active?: boolean;
     telegram_active?: boolean;
     telegram_chat_id?: string;
+    whatsapp_template_name?: string;
+    whatsapp_template_lang?: string;
   },
 ): Promise<Area> {
   const supabase = await createClient();
@@ -128,6 +146,8 @@ export async function upsertArea(
     whatsapp_active: area.whatsapp_active ?? false,
     telegram_active: area.telegram_active ?? false,
     telegram_chat_id: area.telegram_chat_id || null,
+    whatsapp_template_name: area.whatsapp_template_name || null,
+    whatsapp_template_lang: area.whatsapp_template_lang || "es",
     updated_at: new Date().toISOString(),
   };
 

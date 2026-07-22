@@ -1,4 +1,28 @@
+import type { ContactLink } from "./types";
+
 const ENDPOINT = "https://www.googleapis.com/customsearch/v1";
+
+// Detecta un canal de contacto que el propio negocio publicó — wa.me/, el "send" de la
+// API de click-to-chat de WhatsApp, o un @usuario/canal de Telegram — en el resultado de
+// búsqueda (link, snippet, metatags), sin fetch adicional a la página. Se busca en texto
+// libre porque puede aparecer en cualquiera de esos campos según cómo Google indexó la
+// página, no solo en `item.link`.
+export function detectContactLink(text: string): ContactLink | null {
+  const waMe = text.match(/wa\.me\/(\d{7,15})/i);
+  if (waMe) return { channel: "whatsapp", value: waMe[1] };
+
+  const waApi = text.match(/api\.whatsapp\.com\/send\/?\?[^\s"']*phone=(\d{7,15})/i);
+  if (waApi) return { channel: "whatsapp", value: waApi[1] };
+
+  // Excluye rutas que no son un usuario/canal real (joinchat = invite link privado,
+  // share/s = utilidades del propio sitio de Telegram).
+  const tMe = text.match(/t\.me\/([a-zA-Z0-9_]{4,32})/i);
+  if (tMe && !["joinchat", "share", "s"].includes(tMe[1].toLowerCase())) {
+    return { channel: "telegram", value: tMe[1] };
+  }
+
+  return null;
+}
 
 type SearchResult = {
   title: string;
@@ -50,6 +74,9 @@ export async function extractFromGoogle(
       const industria = query;
       const snippet = item.snippet || "";
 
+      const searchableText = [item.link, snippet, ...Object.values(meta)].filter(Boolean).join(" ");
+      const contactLink = detectContactLink(searchableText);
+
       leads.push({
         nombre,
         industria,
@@ -59,6 +86,7 @@ export async function extractFromGoogle(
         notas: snippet.slice(0, 300),
         source: "google",
         source_url: item.link,
+        contact_link: contactLink,
       });
     }
   }

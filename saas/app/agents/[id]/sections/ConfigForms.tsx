@@ -209,6 +209,8 @@ type Area = {
   telegram_active: boolean;
   telegram_chat_id: string | null;
   extraction_strategy: ExtractionStrategy | null;
+  whatsapp_template_name: string | null;
+  whatsapp_template_lang: string;
 };
 
 const OBJECTIVES = [
@@ -416,6 +418,49 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
               style={INPUT_STYLE}
             />
           )}
+        </div>
+      </div>
+
+      {/* Esto es DISTINTO de "Entrega de leads" de arriba: eso te avisa a VOS que
+          apareció un lead; esto es el agente escribiéndole al PROSPECTO para guiarlo
+          hacia contratarte. Requiere WhatsApp conectado en la tab Integraciones (con
+          credenciales propias de este agente) además de la plantilla de acá. */}
+      <div>
+        <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 8 }}>
+          Contacto automático al prospecto (WhatsApp)
+        </label>
+        <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+          El agente le escribe directo a cada lead que califica, con un mensaje que la IA
+          redacta usando su pain point y la oportunidad detectada, y sigue la conversación
+          si responde. WhatsApp exige que el primer mensaje a alguien que nunca escribió
+          use una <strong>plantilla aprobada por Meta</strong> — no un texto libre.
+          Armala en Meta Business Manager → WhatsApp Manager → Plantillas de mensajes,
+          con un texto tipo <em>"Hola {"{{1}}"}, somos {"{{2}}"}. {"{{3}}"} ¿Te interesa?
+          Respondé STOP para no recibir más mensajes."</em> y pegá acá el nombre exacto
+          que le pusiste. Hasta que esto no esté configurado, los leads quedan en estado
+          "pendiente de plantilla" — no se les escribe nada.
+        </p>
+        <div className="field-grid">
+          <div>
+            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Nombre de la plantilla</label>
+            <input
+              type="text"
+              value={form.whatsapp_template_name || ""}
+              onChange={(e) => setForm({ ...form, whatsapp_template_name: e.target.value })}
+              placeholder="ej: contacto_prospecto_v1"
+              style={INPUT_STYLE}
+            />
+          </div>
+          <div>
+            <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Idioma de la plantilla</label>
+            <input
+              type="text"
+              value={form.whatsapp_template_lang || "es"}
+              onChange={(e) => setForm({ ...form, whatsapp_template_lang: e.target.value })}
+              placeholder="es"
+              style={INPUT_STYLE}
+            />
+          </div>
         </div>
       </div>
 
