@@ -97,36 +97,8 @@ export async function getSubscriptionByStripeId(
   return (data as Subscription) ?? null;
 }
 
-// Obtener subscripción activa de tipo base
-export async function getActiveBaseSubscription(
-  userId: string
-): Promise<Subscription | null> {
-  const { data } = await getAdmin()
-    .from("subscriptions")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("type", "base")
-    .eq("status", "active")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .single();
-  return (data as Subscription) ?? null;
-}
-
-// Obtener subscripciones activas de tipo addon
-export async function getActiveAddons(userId: string): Promise<Subscription[]> {
-  const { data } = await getAdmin()
-    .from("subscriptions")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("type", "addon")
-    .eq("status", "active")
-    .order("created_at", { ascending: false });
-  return (data as Subscription[]) || [];
-}
-
 /** Cupo mensual de créditos de una suscripción, por tipo de agente. */
-export function getPlanCreditsLimit(_type: SubscriptionType, plan: string): number {
+export function getPlanCreditsLimit(plan: string): number {
   return creditsFor(plan);
 }
 
@@ -143,7 +115,7 @@ export async function upsertSubscription(
   cancelAtPeriodEnd: boolean = false,
   existingCreditsUsed?: number // preservar credits_used en updates
 ): Promise<Subscription> {
-  const creditsLimit = getPlanCreditsLimit(type, plan);
+  const creditsLimit = getPlanCreditsLimit(plan);
 
   const { data, error } = await getAdmin()
     .from("subscriptions")
@@ -412,7 +384,7 @@ export async function getAllCreditBalances(userId: string): Promise<CreditBalanc
     // Fallback: si credits_limit es 0, calcular desde el plan
     // (para suscripciones creadas antes de la migración 004)
     if (limit === 0) {
-      limit = getPlanCreditsLimit(sub.type, sub.plan);
+      limit = getPlanCreditsLimit(sub.plan);
       // Actualizar en DB para que no vuelva a pasar
       if (limit > 0) {
         getAdmin()

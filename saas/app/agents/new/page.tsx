@@ -41,16 +41,10 @@ const AGENT_FEATURES: Record<AgentType, string[]> = {
   ],
 };
 
-// Mapa agente → addon requerido (null = requiere plan base)
-const AGENT_ADDON_MAP: Record<AgentType, string | null> = {
-  leadgen: null,
-  support: "support",
-  content: "content",
-  research: "research",
-  invoice: "invoice",
-};
-
-const ADDON_NAMES: Record<string, string> = {
+// Cada tipo de agente es su propia suscripción (ver lib/plans.ts) — no hay más
+// "plan base" que desbloquee leadgen aparte del resto.
+const AGENT_NAMES: Record<AgentType, string> = {
+  leadgen: "LeadGen",
   support: "Soporte",
   content: "Contenido",
   research: "Research",
@@ -89,27 +83,23 @@ export default function NewAgentPage() {
 
   const isDev = process.env.NODE_ENV !== "production";
 
-  function hasAccessToType(type: AgentType): boolean {
-    const requiredAddon = AGENT_ADDON_MAP[type];
-    return subscriptions.some((s) => {
-      const isActive =
-        s.status === "active" ||
-        s.status === "trialing" ||
-        (isDev && s.status === "past_due") ||
-        (s.status === "past_due" &&
-          !!s.current_period_end &&
-          new Date(s.current_period_end) > new Date());
-      if (!isActive) return false;
-      if (requiredAddon === null && s.type === "base") return true;
-      if (requiredAddon !== null && s.type === "addon" && s.plan === requiredAddon) return true;
-      return false;
-    });
+  function isSubActive(s: Subscription): boolean {
+    return (
+      s.status === "active" ||
+      s.status === "trialing" ||
+      (isDev && s.status === "past_due") ||
+      (s.status === "past_due" && !!s.current_period_end && new Date(s.current_period_end) > new Date())
+    );
   }
 
+  function hasAccessToType(type: AgentType): boolean {
+    return subscriptions.some((s) => isSubActive(s) && s.plan === type);
+  }
+
+  const hasAnyActiveSub = subscriptions.some(isSubActive);
+
   function getMissingPlanLabel(type: AgentType): string {
-    const requiredAddon = AGENT_ADDON_MAP[type];
-    if (requiredAddon === null) return "Requiere plan base (Starter, Growth o Enterprise)";
-    return `Requiere el agente ${ADDON_NAMES[requiredAddon]}`;
+    return `Requiere el agente ${AGENT_NAMES[type]}`;
   }
 
   async function handleCreate() {
@@ -164,13 +154,13 @@ export default function NewAgentPage() {
         })}
       </ol>
 
-      {!hasAccessToType("leadgen") && (
+      {!hasAnyActiveSub && (
         <Banner
           tone="info"
           title="Sin suscripción activa"
           action={<ButtonLink href="/planes" size="sm" variant="ghost">Ver planes</ButtonLink>}
         >
-          Algunos tipos de agente requieren un plan base o un agente independiente.
+          Cada tipo de agente requiere su propia suscripción.
         </Banner>
       )}
 

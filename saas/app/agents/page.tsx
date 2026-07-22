@@ -74,12 +74,7 @@ export default function AgentsPage() {
     (s.status === "past_due" && !!s.current_period_end && new Date(s.current_period_end) > new Date());
 
   const isSubscriptionActive = (agentType: string) =>
-    subscriptions.some((s) => {
-      if (!subIsLive(s)) return false;
-      if (s.type === "base" && agentType === "leadgen") return true;
-      if (s.type === "addon" && s.plan === agentType) return true;
-      return false;
-    });
+    subscriptions.some((s) => subIsLive(s) && s.plan === agentType);
 
   const hasAnyActiveSub = subscriptions.some(subIsLive);
 
@@ -123,7 +118,7 @@ export default function AgentsPage() {
           title="Sin suscripción activa"
           action={<ButtonLink href="/planes" size="sm" variant="ghost">Ver planes</ButtonLink>}
         >
-          Necesitás un plan base o un agente independiente para crear y activar agentes.
+          Necesitás una suscripción para crear y activar agentes.
         </Banner>
       )}
 

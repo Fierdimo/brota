@@ -173,12 +173,12 @@ export async function POST(req: Request) {
 
         // Transición de activo → no activo: desactivar agentes
         if (wasEffective && !isEffective) {
-          await deactivateAgentsForSubscription(userId, product.type, product.plan);
+          await deactivateAgentsForSubscription(userId, product.plan);
         }
 
         // Transición de no activo → activo: reactivar agentes
         if (!wasEffective && isEffective) {
-          await reactivateAgentsForSubscription(userId, product.type, product.plan);
+          await reactivateAgentsForSubscription(userId, product.plan);
         }
 
         break;
@@ -207,7 +207,7 @@ export async function POST(req: Request) {
           userId,
           sub.id,
           priceId,
-          product?.type || "base",
+          product?.type || "addon",
           product?.plan || "none",
           "canceled",
           null,
@@ -224,7 +224,7 @@ export async function POST(req: Request) {
 
         // Desactivar agentes de la suscripción eliminada
         if (product) {
-          await deactivateAgentsForSubscription(userId, product.type, product.plan);
+          await deactivateAgentsForSubscription(userId, product.plan);
         }
 
         break;

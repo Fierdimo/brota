@@ -70,13 +70,6 @@ type SupportTicket = {
   created_at: string;
 };
 
-const ADDON_DISPLAY: Record<string, string> = {
-  support: "Soporte",
-  content: "Contenido",
-  research: "Research",
-  invoice: "Invoice & Pay",
-};
-
 const fmt = (n: number) => n.toLocaleString("es");
 
 export default function DashboardPage() {
@@ -168,18 +161,18 @@ export default function DashboardPage() {
   const stillValid = (s: Subscription) =>
     s.current_period_end && new Date(s.current_period_end) > new Date();
 
-  const activeAddons = subscriptions.filter(
+  const activeSubs = subscriptions.filter(
     (s) => s.status === "active" || s.status === "trialing"
   );
-  const pastDueAddons = subscriptions.filter(
+  const pastDueSubs = subscriptions.filter(
     (s) => s.status === "past_due" && stillValid(s)
   );
-  const cancellingAddons = subscriptions.filter(
+  const cancellingSubs = subscriptions.filter(
     (s) => s.cancel_at_period_end && stillValid(s)
   );
-  const pastDueBase = pastDueAddons[0] ?? null;
-  const cancellingBase = cancellingAddons[0] ?? null;
-  const effectiveBase = activeAddons[0] ?? pastDueBase ?? cancellingBase;
+  const pastDueSub = pastDueSubs[0] ?? null;
+  const cancellingSub = cancellingSubs[0] ?? null;
+  const effectiveSub = activeSubs[0] ?? pastDueSub ?? cancellingSub;
 
   if (loading) return <PageSkeleton />;
 
@@ -206,11 +199,11 @@ export default function DashboardPage() {
             action={<Button size="sm" onClick={openPortal}>Actualizar pago</Button>}
           >
             Tu acceso se mantiene hasta el{" "}
-            {pastDueBase?.current_period_end ? fecha(pastDueBase.current_period_end) : "próximo cobro"}.
+            {pastDueSub?.current_period_end ? fecha(pastDueSub.current_period_end) : "próximo cobro"}.
           </Banner>
         )}
 
-        {account?.status === "canceled" && !effectiveBase && (
+        {account?.status === "canceled" && !effectiveSub && (
           <Banner
             tone="danger"
             title="Suscripción cancelada"
@@ -220,14 +213,14 @@ export default function DashboardPage() {
           </Banner>
         )}
 
-        {cancellingBase && (
+        {cancellingSub && (
           <Banner
             tone="warn"
             icon="calendar"
             title="Plan cancelado"
             action={<ButtonLink href="/planes" size="sm" variant="ghost">Reactivar</ButtonLink>}
           >
-            Tu plan sigue activo hasta el {fecha(cancellingBase.current_period_end!)}.
+            Tu plan sigue activo hasta el {fecha(cancellingSub.current_period_end!)}.
           </Banner>
         )}
 
@@ -238,7 +231,7 @@ export default function DashboardPage() {
             title="Empezá automatizando tu negocio"
             action={<ButtonLink href="/planes" size="sm">Ver planes</ButtonLink>}
           >
-            Elegí un plan base o contratá un agente independiente.
+            Cada tipo de agente es una suscripción independiente — elegí la que necesitás.
           </Banner>
         )}
 
@@ -288,10 +281,10 @@ export default function DashboardPage() {
         />
         <Stat
           label="Agentes contratados"
-          value={activeAddons.length}
+          value={activeSubs.length}
           meta={
-            activeAddons.length > 0
-              ? activeAddons.map((s) => agentMeta(s.plan).name).join(", ")
+            activeSubs.length > 0
+              ? activeSubs.map((s) => agentMeta(s.plan).name).join(", ")
               : "sin suscripciones activas"
           }
           icon="plans"
@@ -466,25 +459,25 @@ export default function DashboardPage() {
 
           <Card>
             <div className="eyebrow" style={{ marginBottom: "var(--sp-3)" }}>Suscripción</div>
-            {(activeAddons.length > 0 || pastDueAddons.length > 0 || cancellingAddons.length > 0) ? (
+            {(activeSubs.length > 0 || pastDueSubs.length > 0 || cancellingSubs.length > 0) ? (
               <>
                 <div className="text-sm muted" style={{ marginBottom: "var(--sp-2)" }}>
                   Agentes contratados
                 </div>
                 <div className="cluster">
-                  {activeAddons.map((a) => (
+                  {activeSubs.map((a) => (
                     <Badge key={a.id} tone="brand" icon={agentMeta(a.plan).icon}>
-                      {ADDON_DISPLAY[a.plan] || a.plan}
+                      {agentMeta(a.plan).name}
                     </Badge>
                   ))}
-                  {pastDueAddons.map((a) => (
+                  {pastDueSubs.map((a) => (
                     <Badge key={a.id} tone="warn" icon="alert">
-                      {ADDON_DISPLAY[a.plan] || a.plan}
+                      {agentMeta(a.plan).name}
                     </Badge>
                   ))}
-                  {cancellingAddons.map((a) => (
+                  {cancellingSubs.map((a) => (
                     <Badge key={a.id} tone="outline">
-                      {ADDON_DISPLAY[a.plan] || a.plan} · cancelando
+                      {agentMeta(a.plan).name} · cancelando
                     </Badge>
                   ))}
                 </div>
