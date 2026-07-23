@@ -366,18 +366,28 @@ async function downloadAndStoreVideo(sourceUrl: string, userId: string, outputId
   return uploadVideoBuffer(buffer, userId, outputId);
 }
 
+// Guard anti-solape: un render de video bloquea el tick ~2 min, pero el setInterval del
+// worker vuelve a disparar cada 20s. Sin esto, esos ticks solapados reagarran la MISMA fila
+// `generating` (todavía no terminó) y lanzan renders duplicados en paralelo: cada uno arranca
+// su progreso en ~5% y todos escriben sobre la misma fila → el % rebota (5%↔30%) y, peleándose
+// la CPU, ninguno avanza. El guard hace que solo corra un pase a la vez.
+let videoPollInFlight = false;
+
 export async function pollVideoGenerations(): Promise<void> {
-  const { data: pending } = await getAdmin()
-    .from("content_outputs")
-    .select("*")
-    .eq("status", "generating");
+  if (videoPollInFlight) return;
+  videoPollInFlight = true;
+  try {
+    const { data: pending } = await getAdmin()
+      .from("content_outputs")
+      .select("*")
+      .eq("status", "generating");
 
-  if (!pending || pending.length === 0) return;
+    if (!pending || pending.length === 0) return;
 
-  for (const row of pending as ContentOutput[]) {
-    if (!row.video_provider) continue;
+    for (const row of pending as ContentOutput[]) {
+      if (!row.video_provider) continue;
 
-    try {
+      try {
       // Self-hosted: no hay HTTP que consultar, el render+conversión ocurre acá mismo
       // (por eso tarda: bloquea este tick del poll hasta terminar — ver nota de
       // capacidad en el plan, aceptable a la escala actual).
@@ -438,9 +448,12 @@ export async function pollVideoGenerations(): Promise<void> {
         .from("content_outputs")
         .update({ status: "draft", video_url: storedUrl, updated_at: new Date().toISOString() })
         .eq("id", row.id);
-    } catch (err) {
-      console.error(`[content-outputs] Error procesando video ${row.id}:`, err);
+      } catch (err) {
+        console.error(`[content-outputs] Error procesando video ${row.id}:`, err);
+      }
     }
+  } finally {
+    videoPollInFlight = false;
   }
 }
 
