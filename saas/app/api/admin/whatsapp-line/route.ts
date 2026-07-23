@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { checkAdmin } from "@/lib/admin-auth";
+import { auditWhatsAppLine } from "@/lib/admin-actions";
 
 // GET: List all pending WhatsApp line requests (admin only)
 export async function GET(req: Request) {
@@ -53,6 +54,12 @@ export async function PUT(req: Request) {
   if (!request) {
     return NextResponse.json({ error: "Solicitud no encontrada" }, { status: 404 });
   }
+
+  // Aprobar una línea escribe en las integraciones del usuario, así que deja
+  // registro igual que el resto de las acciones del back-office.
+  await auditWhatsAppLine(admin, request.user_id, {
+    request_id, status, phone_number: phone_number ?? null, notes: notes ?? null,
+  });
 
   // Update the request
   const updateData: Record<string, unknown> = {
