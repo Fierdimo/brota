@@ -21,10 +21,10 @@ export async function GET(req: Request, { params }: Params) {
     type: agent.type,
     status: agent.status,
     usage_count: agent.usage_count,
-    usage_limit: agent.usage_limit,
-    usage_percentage: agent.usage_limit > 0
-      ? Math.round((agent.usage_count / agent.usage_limit) * 100)
-      : 0,
+    // El cupo dejó de ser del agente: ahora todos los agentes consumen del pool
+    // compartido del negocio, y el único límite propio es monthly_credit_cap
+    // (null = sin tope). Ver el saldo real en /api/credit-balances.
+    monthly_credit_cap: agent.monthly_credit_cap,
     created_at: agent.created_at,
     last_active: agent.updated_at,
   });

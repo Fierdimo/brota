@@ -236,10 +236,10 @@ export default function AgentsPage() {
                     href={`/agents/${agent.id}`}
                     variant="ghost"
                     size="sm"
-                    icon="settings"
+                    icon="arrowRight"
                     className="btn-block"
                   >
-                    Configurar
+                    Abrir
                   </ButtonLink>
                   <Button
                     variant={agent.status === "active" ? "subtle" : "primary"}

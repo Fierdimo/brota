@@ -15,7 +15,6 @@ const NAV_ITEMS = [
   { path: "/admin", label: "Dashboard" },
   { path: "/admin/whatsapp", label: "WhatsApp Lines" },
   { path: "/admin/users", label: "Usuarios" },
-  { path: "/admin/settings", label: "Configuración" },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

@@ -366,14 +366,14 @@ export async function generateOutput(params: {
     videoProviderKey = format === "avatar_video" ? "heygen" : "kling";
     const provider = getVideoProvider(videoProviderKey);
     const estimatedCredits = provider.estimateCredits(duration);
-    const balance = await getCreditBalance(userId, agent.type);
+    const balance = await getCreditBalance(userId);
     if (balance.remaining < estimatedCredits) {
       throw new Error(`Sin créditos suficientes para generar este video. Necesitás ~${estimatedCredits} créditos, tenés ${balance.remaining}.`);
     }
     const script = format === "avatar_video" ? scriptToAvatarText(parsed.script_scenes) : scriptToVisualPrompt(parsed.script_scenes);
     const job = await provider.start({ script, durationSeconds: duration });
     providerJobId = job.providerJobId;
-    const deduction = await deductCredits(userId, estimatedCredits, agent.type);
+    const deduction = await deductCredits(userId, estimatedCredits, { agentId: agent.id });
     if (!deduction.success) {
       console.error(`[content-outputs] No se pudo descontar créditos de video para user ${userId}:`, deduction.error);
     }

@@ -21,20 +21,20 @@ Node.js + Fastify + OpenAI SDK (apuntando a Moonshot AI — Kimi). Modelo `moons
 
 ```bash
 cd leadgen-agent
-npm install
+pnpm install
 cp .env.example .env      # pon tu MOONSHOT_API_KEY y los datos de tu despacho
 ```
 
 **Demo por terminal** (analiza 5 leads de ejemplo):
 
 ```bash
-npm run demo
+pnpm run demo
 ```
 
 **Generar leads reales** (descubre con Google Places + califica):
 
 ```bash
-npm run source -- "restaurantes" "Bogotá" 10
+pnpm run source -- "restaurantes" "Bogotá" 10
 ```
 
 Necesita `GOOGLE_PLACES_API_KEY` en `.env`. Sin ella, el agente solo analiza
@@ -43,7 +43,7 @@ leads que le des; con ella los **descubre solo**.
 **Dashboard web** (para grabar los videos demo):
 
 ```bash
-npm start
+pnpm start
 # abre http://localhost:3000 → "Cargar 5 leads de ejemplo"
 ```
 
@@ -77,8 +77,8 @@ Configura `BRAND` y `DEMO_URL` en `.env` (a dónde mandas al prospecto).
 
 **2. Expón tu servidor con HTTPS** (Meta exige URL pública)
 ```bash
-npm start                       # corre en localhost:3000
-npx cloudflared tunnel --url http://localhost:3000   # o: ngrok http 3000
+pnpm start                       # corre en localhost:3000
+pnpm dlx cloudflared tunnel --url http://localhost:3000   # o: ngrok http 3000
 ```
 Copia la URL https que te da (p.ej. `https://algo.trycloudflare.com`).
 

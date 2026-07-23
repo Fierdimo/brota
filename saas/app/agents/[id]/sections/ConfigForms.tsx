@@ -106,81 +106,6 @@ export function ContentConfig({ config, onChange }: { config: Record<string, unk
   );
 }
 
-export function ResearchConfig({ config, onChange }: { config: Record<string, unknown>; onChange: (c: Record<string, unknown>) => void }) {
-  return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div>
-        <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Áreas de enfoque</label>
-        <input
-          type="text"
-          value={Array.isArray(config.focus_areas) ? config.focus_areas.join(", ") : ""}
-          onChange={(e) => onChange({ ...config, focus_areas: e.target.value.split(",").map((s) => s.trim()) })}
-          placeholder="competidores, tendencias, precios"
-          style={INPUT_STYLE}
-        />
-      </div>
-      <div>
-        <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Competidores a monitorear</label>
-        <input
-          type="text"
-          value={Array.isArray(config.competitors) ? config.competitors.join(", ") : ""}
-          onChange={(e) => onChange({ ...config, competitors: e.target.value.split(",").map((s) => s.trim()) })}
-          placeholder="competidor1.com, competitor2.com"
-          style={INPUT_STYLE}
-        />
-      </div>
-      <div>
-        <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Frecuencia de reportes</label>
-        <select
-          value={(config.report_frequency as string) || "semanal"}
-          onChange={(e) => onChange({ ...config, report_frequency: e.target.value })}
-          style={INPUT_STYLE}
-        >
-          <option value="diario">Diario</option>
-          <option value="semanal">Semanal</option>
-          <option value="quincenal">Quincenal</option>
-          <option value="mensual">Mensual</option>
-        </select>
-      </div>
-    </div>
-  );
-}
-
-export function InvoiceConfig({ config, onChange }: { config: Record<string, unknown>; onChange: (c: Record<string, unknown>) => void }) {
-  return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div>
-        <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Términos de pago (días)</label>
-        <input
-          type="number"
-          value={(config.payment_terms as number) || 30}
-          onChange={(e) => onChange({ ...config, payment_terms: Number(e.target.value) })}
-          style={INPUT_STYLE}
-        />
-      </div>
-      <div>
-        <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Días de recordatorio</label>
-        <input
-          type="text"
-          value={(config.reminder_days as number[])?.join(", ") || "7, 3, 1"}
-          onChange={(e) => onChange({ ...config, reminder_days: e.target.value.split(",").map((s) => Number(s.trim())) })}
-          placeholder="7, 3, 1"
-          style={INPUT_STYLE}
-        />
-      </div>
-      <div>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-          <input
-            type="checkbox"
-            checked={(config.auto_send as boolean) || false}
-            onChange={(e) => onChange({ ...config, auto_send: e.target.checked })}
-          />
-          Enviar facturas automáticamente
-        </label>
-      </div>
-    </div>
-  );
-}
 
 // ── Config: LeadGen (negocio + estrategia de extracción) ──────
 
@@ -195,23 +120,6 @@ type ExtractionStrategy = {
   reasoning: string;
 };
 
-type Area = {
-  id: string;
-  business_type: string;
-  business_name: string;
-  city: string;
-  description: string;
-  objective: string;
-  fit_threshold: number;
-  webhook_url: string | null;
-  webhook_active: boolean;
-  whatsapp_active: boolean;
-  telegram_active: boolean;
-  telegram_chat_id: string | null;
-  extraction_strategy: ExtractionStrategy | null;
-  whatsapp_template_name: string | null;
-  whatsapp_template_lang: string;
-};
 
 const OBJECTIVES = [
   { value: "agendar_citas", label: "Agendar citas" },
@@ -221,67 +129,46 @@ const OBJECTIVES = [
 ];
 
 /**
- * `agents.area_id` conectaba con `areas` desde el schema original, pero nada lo usaba:
- * crear un agente nunca creaba ni linkeaba la fila, así que esto se configuraba en
- * /settings, una página aparte sin relación con el agente puntual (ver migración 032).
- * Ahora vive acá, igual que el resto de los tipos — el primer Guardar crea el Área y la
- * linkea (lib/area.ts → saveAreaForAgent).
+ * Config de un agente LeadGen.
+ *
+ * Ya no pide nombre del negocio, rubro ni ciudad: eso ahora vive una sola vez en
+ * /negocio y lo comparten todos los agentes. Antes cada agente LeadGen tenía su
+ * propia copia en `areas`, así que cambiar el nombre del negocio en uno no lo
+ * cambiaba en los demás.
+ *
+ * Lo que queda acá es lo que de verdad distingue a UNA campaña: a quién busca,
+ * qué tan exigente es el filtro y a dónde entrega lo que encuentra.
  */
-export function LeadGenConfig({ agentId }: { agentId: string }) {
-  const [area, setArea] = useState<Area | null>(null);
-  const [form, setForm] = useState<Partial<Area>>({});
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+export function LeadGenConfig({
+  agentId,
+  config,
+  onChange,
+}: {
+  agentId: string;
+  config: Record<string, unknown>;
+  onChange: (c: Record<string, unknown>) => void;
+}) {
   const [generating, setGenerating] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [msg, setMsg] = useState("");
 
-  async function load() {
-    const res = await fetch(`/api/agents/${agentId}/area`);
-    const data = await res.json();
-    setArea(data.area);
-    setForm(data.area || {});
-    setLoading(false);
-  }
+  const strategy = config.extraction_strategy as
+    | { reasoning: string; queries: string[]; sources: string[]; opportunity_label?: string; estimated_value_min?: number; estimated_value_max?: number }
+    | null
+    | undefined;
 
-  useEffect(() => { load(); }, [agentId]);
-
-  async function save() {
-    if (!form.business_type) {
-      setMsg("El tipo de negocio es obligatorio");
-      return;
-    }
-    setSaving(true);
-    setMsg("");
-    const res = await fetch(`/api/agents/${agentId}/area`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setArea(data.area);
-      setForm(data.area);
-      setMsg("Guardado");
-    } else {
-      setMsg(data.error || "Error guardando");
-    }
-    setSaving(false);
-  }
+  const set = (k: string, v: unknown) => onChange({ ...config, [k]: v });
 
   async function generateStrategy() {
-    if (!area) return;
     setGenerating(true);
     setMsg("Generando estrategia con IA...");
-    const res = await fetch("/api/area/strategy", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ area_id: area.id }),
-    });
+    const res = await fetch(`/api/agents/${agentId}/strategy`, { method: "POST" });
     const data = await res.json();
     if (res.ok) {
+      // La estrategia la guarda el server dentro de config: se refleja acá para
+      // que se vea sin recargar.
+      onChange({ ...config, extraction_strategy: data.strategy });
       setMsg("Estrategia generada");
-      await load();
     } else {
       setMsg(data.error || "Error generando la estrategia");
     }
@@ -289,76 +176,40 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
   }
 
   async function extractLeads() {
-    if (!area) return;
     setExtracting(true);
     setMsg("Extrayendo leads...");
     const res = await fetch("/api/extract", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ area_id: area.id }),
+      body: JSON.stringify({ agent_id: agentId }),
     });
     const data = await res.json();
-    setMsg(res.ok ? `${data.total_effective} leads efectivos guardados y entregados` : (data.error || "Error extrayendo leads"));
+    setMsg(res.ok
+      ? `${data.total_effective} leads efectivos guardados y entregados`
+      : (data.error || "Error extrayendo leads"));
     setExtracting(false);
   }
 
-  if (loading) return <p className="muted">Cargando configuración...</p>;
-
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      <p className="muted" style={{ fontSize: 12 }}>
+        El rubro, la ciudad y el nombre del negocio salen de{" "}
+        <Link href="/negocio">Mi negocio</Link> y los comparten todos tus agentes.
+        Acá va lo propio de esta campaña.
+      </p>
+
       <div className="field-grid">
-        <div>
-          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Tipo de negocio</label>
-          <input
-            type="text"
-            value={form.business_type || ""}
-            onChange={(e) => setForm({ ...form, business_type: e.target.value })}
-            placeholder="ej: clínica dental, constructora, despacho contable"
-            style={INPUT_STYLE}
-          />
-        </div>
-        <div>
-          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Nombre del negocio</label>
-          <input
-            type="text"
-            value={form.business_name || ""}
-            onChange={(e) => setForm({ ...form, business_name: e.target.value })}
-            placeholder="ej: DentalCare Bogotá"
-            style={INPUT_STYLE}
-          />
-        </div>
-        <div>
-          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Ciudad</label>
-          <input
-            type="text"
-            value={form.city || ""}
-            onChange={(e) => setForm({ ...form, city: e.target.value })}
-            placeholder="ej: Bogotá"
-            style={INPUT_STYLE}
-          />
-        </div>
         <div>
           <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Objetivo</label>
           <select
-            value={form.objective || ""}
-            onChange={(e) => setForm({ ...form, objective: e.target.value })}
+            value={(config.objective as string) || "captar_clientes"}
+            onChange={(e) => set("objective", e.target.value)}
             style={INPUT_STYLE}
           >
-            <option value="">Elegir...</option>
             {OBJECTIVES.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
             ))}
           </select>
-        </div>
-        <div className="field-wide">
-          <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>¿Qué ofrecés? (descripción)</label>
-          <input
-            type="text"
-            value={form.description || ""}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            placeholder="ej: limpiezas dentales, brackets, implantes"
-            style={INPUT_STYLE}
-          />
         </div>
         <div>
           <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Fit mínimo (0-100)</label>
@@ -366,8 +217,8 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
             type="number"
             min={0}
             max={100}
-            value={form.fit_threshold ?? 70}
-            onChange={(e) => setForm({ ...form, fit_threshold: Number(e.target.value) })}
+            value={(config.fit_threshold as number) ?? 70}
+            onChange={(e) => set("fit_threshold", Number(e.target.value))}
             style={INPUT_STYLE}
           />
         </div>
@@ -379,16 +230,16 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
             <input
               type="checkbox"
-              checked={form.webhook_active || false}
-              onChange={(e) => setForm({ ...form, webhook_active: e.target.checked })}
+              checked={(config.webhook_active as boolean) || false}
+              onChange={(e) => set("webhook_active", e.target.checked)}
             />
             Webhook
           </label>
-          {form.webhook_active && (
+          {(config.webhook_active as boolean) && (
             <input
               type="text"
-              value={form.webhook_url || ""}
-              onChange={(e) => setForm({ ...form, webhook_url: e.target.value })}
+              value={(config.webhook_url as string) || ""}
+              onChange={(e) => set("webhook_url", e.target.value)}
               placeholder="https://tu-crm.com/webhook"
               style={INPUT_STYLE}
             />
@@ -396,24 +247,24 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
             <input
               type="checkbox"
-              checked={form.whatsapp_active || false}
-              onChange={(e) => setForm({ ...form, whatsapp_active: e.target.checked })}
+              checked={(config.whatsapp_active as boolean) || false}
+              onChange={(e) => set("whatsapp_active", e.target.checked)}
             />
             WhatsApp
           </label>
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
             <input
               type="checkbox"
-              checked={form.telegram_active || false}
-              onChange={(e) => setForm({ ...form, telegram_active: e.target.checked })}
+              checked={(config.telegram_active as boolean) || false}
+              onChange={(e) => set("telegram_active", e.target.checked)}
             />
             Telegram
           </label>
-          {form.telegram_active && (
+          {(config.telegram_active as boolean) && (
             <input
               type="text"
-              value={form.telegram_chat_id || ""}
-              onChange={(e) => setForm({ ...form, telegram_chat_id: e.target.value })}
+              value={(config.telegram_chat_id as string) || ""}
+              onChange={(e) => set("telegram_chat_id", e.target.value)}
               placeholder="Chat ID (@userinfobot o @getmyid_bot)"
               style={INPUT_STYLE}
             />
@@ -445,8 +296,8 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
             <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Nombre de la plantilla</label>
             <input
               type="text"
-              value={form.whatsapp_template_name || ""}
-              onChange={(e) => setForm({ ...form, whatsapp_template_name: e.target.value })}
+              value={(config.whatsapp_template_name as string) || ""}
+              onChange={(e) => set("whatsapp_template_name", e.target.value)}
               placeholder="ej: contacto_prospecto_v1"
               style={INPUT_STYLE}
             />
@@ -455,8 +306,8 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
             <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Idioma de la plantilla</label>
             <input
               type="text"
-              value={form.whatsapp_template_lang || "es"}
-              onChange={(e) => setForm({ ...form, whatsapp_template_lang: e.target.value })}
+              value={(config.whatsapp_template_lang as string) || "es"}
+              onChange={(e) => set("whatsapp_template_lang", e.target.value)}
               placeholder="es"
               style={INPUT_STYLE}
             />
@@ -465,19 +316,12 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
       </div>
 
       <div style={{ display: "flex", gap: 8 }}>
-        <button className="btn" onClick={save} disabled={saving}>
-          {saving ? "Guardando..." : "Guardar"}
+        <button className="btn btn-ghost" onClick={generateStrategy} disabled={generating}>
+          {generating ? "Generando..." : "Generar estrategia"}
         </button>
-        {area && (
-          <button className="btn btn-ghost" onClick={generateStrategy} disabled={generating}>
-            {generating ? "Generando..." : "Generar estrategia"}
-          </button>
-        )}
-        {area && (
-          <button className="btn btn-ghost" onClick={extractLeads} disabled={extracting}>
-            {extracting ? "Extrayendo..." : "Extraer leads"}
-          </button>
-        )}
+        <button className="btn btn-ghost" onClick={extractLeads} disabled={extracting}>
+          {extracting ? "Extrayendo..." : "Extraer leads"}
+        </button>
         <Link href="/leads" className="btn btn-ghost" style={{ textDecoration: "none", marginLeft: "auto" }}>
           Ver pipeline
         </Link>
@@ -485,20 +329,20 @@ export function LeadGenConfig({ agentId }: { agentId: string }) {
 
       {msg && <p className="muted" style={{ fontSize: 13 }}>{msg}</p>}
 
-      {area?.extraction_strategy && (
+      {strategy && (
         <div style={{ padding: 12, background: "var(--surface-2)", borderRadius: 8, fontSize: 13 }}>
           <div className="muted">Estrategia actual</div>
-          <p style={{ marginTop: 4 }}>{area.extraction_strategy.reasoning}</p>
+          <p style={{ marginTop: 4 }}>{strategy.reasoning}</p>
           <p style={{ marginTop: 8 }}>
-            <span className="muted">Queries:</span> {area.extraction_strategy.queries.join(", ")}
+            <span className="muted">Queries:</span> {strategy.queries.join(", ")}
           </p>
           <p style={{ marginTop: 4 }}>
-            <span className="muted">Fuentes:</span> {area.extraction_strategy.sources.join(", ")}
+            <span className="muted">Fuentes:</span> {strategy.sources.join(", ")}
           </p>
-          {area.extraction_strategy.opportunity_label && (
+          {strategy.opportunity_label && (
             <p style={{ marginTop: 4 }}>
-              <span className="muted">Oportunidad:</span> {area.extraction_strategy.opportunity_label}{" "}
-              (${area.extraction_strategy.estimated_value_min}-${area.extraction_strategy.estimated_value_max} USD)
+              <span className="muted">Oportunidad:</span> {strategy.opportunity_label}{" "}
+              (${strategy.estimated_value_min}-${strategy.estimated_value_max} USD)
             </p>
           )}
         </div>

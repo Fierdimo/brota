@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
 import { listDocs, createDoc, updateOcrStatus } from "@/lib/knowledge";
+import { getBusiness } from "@/lib/business";
 import { runOcrBuffer } from "@/lib/knowledge/ocr";
 import { rawTextToOkf } from "@/lib/knowledge/okf";
 
@@ -10,10 +11,17 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  // ?scope=business  → solo los del negocio
+  // ?agent_id=<id>   → solo los propios de esa campaña
+  // sin nada         → todos, para la pantalla que los muestra separados
   const url = new URL(request.url);
-  const area_id = url.searchParams.get("area_id") || undefined;
+  const scope = url.searchParams.get("scope");
+  const agentId = url.searchParams.get("agent_id") || undefined;
 
-  const docs = await listDocs(user.id, { areaId: area_id });
+  const docs = await listDocs(user.id, {
+    onlyBusiness: scope === "business",
+    agentOnly: agentId,
+  });
   return NextResponse.json({ docs });
 }
 
@@ -24,7 +32,18 @@ export async function POST(request: Request) {
 
   const form = await request.formData();
   const file = form.get("file") as File | null;
-  const area_id = form.get("area_id") as string | null;
+  // Sin agent_id el documento es DEL NEGOCIO y lo ven todos los agentes. Ese es
+  // el default a propósito: el caso común es "esto vale para todo mi negocio".
+  const agentId = (form.get("agent_id") as string | null) || null;
+
+  // Todo documento cuelga del negocio, así que tiene que existir uno.
+  const business = await getBusiness(user.id);
+  if (!business) {
+    return NextResponse.json(
+      { error: "Configurá tu negocio antes de subir documentos." },
+      { status: 400 }
+    );
+  }
 
   if (!file) {
     return NextResponse.json({ error: "No se envió ningún archivo" }, { status: 400 });
@@ -74,7 +93,8 @@ export async function POST(request: Request) {
 
   // Crear registro en DB
   const doc = await createDoc(user.id, {
-    area_id: area_id || undefined,
+    business_id: business.id,
+    agent_id: agentId,
     filename: file.name,
     file_type: file.type,
     file_size: file.size,

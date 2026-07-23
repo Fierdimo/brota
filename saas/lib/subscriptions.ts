@@ -1,7 +1,17 @@
 import { getAdmin } from "@/lib/admin";
-import { creditsFor, isAgentPlan } from "@/lib/plans";
+import { creditsFor } from "@/lib/plans";
 
-export type SubscriptionType = "base" | "addon";
+/**
+ * Suscripción y créditos.
+ *
+ * UNA suscripción por usuario, UN pool de créditos para todos sus agentes.
+ * Antes había una suscripción por tipo de agente, cada una con su propia bolsa;
+ * si te sobraban créditos en Contenido no los podías usar en Soporte, y crear
+ * un agente exigía contratar ese tipo. Eso desapareció: ahora la suscripción es
+ * el permiso para todo, los agentes son ilimitados, y lo que se diferencia por
+ * actividad es el COSTO (CREDIT_COSTS), no el acceso.
+ */
+
 export type SubscriptionStatus =
   | "active"
   | "canceled"
@@ -16,7 +26,6 @@ export type Subscription = {
   user_id: string;
   stripe_subscription_id: string;
   stripe_price_id: string;
-  type: SubscriptionType;
   plan: string;
   status: SubscriptionStatus;
   current_period_start: string | null;
@@ -28,31 +37,33 @@ export type Subscription = {
   updated_at: string;
 };
 
-// Determinar si una suscripción con estado past_due sigue dentro del grace period
-// (su current_period_end es en el futuro → Stripe sigue intentando cobrar).
+// past_due dentro del grace period = Stripe sigue intentando cobrar y el
+// período pago todavía no venció.
 export function isInGracePeriod(sub: Subscription): boolean {
   if (sub.status !== "past_due") return false;
   if (!sub.current_period_end) return false;
   return new Date(sub.current_period_end) > new Date();
 }
 
-// Determinar si una suscripción está "efectivamente activa" para el usuario.
-// Activa = status active, O past_due pero dentro de grace period.
-// En dev, tratar past_due como active siempre para poder testear.
 const isDev = process.env.NODE_ENV !== "production";
 
 export function isEffectivelyActive(sub: Subscription): boolean {
   if (sub.status === "active") return true;
   if (sub.status === "trialing") return true;
   if (isDev && sub.status === "past_due") return true;
-  return isInGracePeriod(sub);
+  if (isInGracePeriod(sub)) return true;
+  // Cancelada pero vigente hasta fin de período: conserva el acceso.
+  return (
+    sub.status === "canceled" &&
+    sub.cancel_at_period_end &&
+    !!sub.current_period_end &&
+    new Date(sub.current_period_end) > new Date()
+  );
 }
 
-// Tier de planes base (para ordenar)
-// Los cupos de créditos viven en el catálogo (lib/plans.ts): tenerlos también
-// acá era la vía por la que se desincronizaban precio y cupo.
-
 // ── Costos en créditos por operación ─────────────────────────
+// Esto es el "gasto diferenciado por actividad": el pool es uno solo, pero no
+// todo cuesta lo mismo.
 
 export type OperationType =
   | "llm_simple"       // RAG, respuesta corta (~1k tokens)
@@ -75,17 +86,18 @@ export function getCreditCost(operation: OperationType): number {
   return CREDIT_COSTS[operation] || 0;
 }
 
-// ── Límites de addons standalone (sin plan base) ─────────────
-export async function getSubscriptions(userId: string): Promise<Subscription[]> {
+// ── Lectura ──────────────────────────────────────────────────
+
+/** LA suscripción del usuario. `subscriptions` tiene unique(user_id). */
+export async function getSubscription(userId: string): Promise<Subscription | null> {
   const { data } = await getAdmin()
     .from("subscriptions")
     .select("*")
     .eq("user_id", userId)
-    .order("created_at", { ascending: false });
-  return (data as Subscription[]) || [];
+    .maybeSingle();
+  return (data as Subscription) ?? null;
 }
 
-// Obtener subscripción por Stripe subscription ID
 export async function getSubscriptionByStripeId(
   stripeSubscriptionId: string
 ): Promise<Subscription | null> {
@@ -93,49 +105,54 @@ export async function getSubscriptionByStripeId(
     .from("subscriptions")
     .select("*")
     .eq("stripe_subscription_id", stripeSubscriptionId)
-    .single();
+    .maybeSingle();
   return (data as Subscription) ?? null;
 }
 
-/** Cupo mensual de créditos de una suscripción, por tipo de agente. */
+/** ¿La cuenta puede operar? Es el único gate: no hay permisos por tipo. */
+export async function hasActiveSubscription(userId: string): Promise<boolean> {
+  const sub = await getSubscription(userId);
+  return !!sub && isEffectivelyActive(sub);
+}
+
 export function getPlanCreditsLimit(plan: string): number {
   return creditsFor(plan);
 }
 
-// Crear o actualizar subscripción (llamado por webhook)
-export async function upsertSubscription(
-  userId: string,
-  stripeSubscriptionId: string,
-  stripePriceId: string,
-  type: SubscriptionType,
-  plan: string,
-  status: SubscriptionStatus,
-  currentPeriodStart: string | null,
-  currentPeriodEnd: string | null,
-  cancelAtPeriodEnd: boolean = false,
-  existingCreditsUsed?: number // preservar credits_used en updates
-): Promise<Subscription> {
-  const creditsLimit = getPlanCreditsLimit(plan);
+// ── Escritura ────────────────────────────────────────────────
 
+export async function upsertSubscription(params: {
+  userId: string;
+  stripeSubscriptionId: string;
+  stripePriceId: string;
+  status: SubscriptionStatus;
+  currentPeriodStart: string | null;
+  currentPeriodEnd: string | null;
+  cancelAtPeriodEnd?: boolean;
+  /** Preservar el consumo en updates; sin esto un webhook lo resetearía a 0. */
+  existingCreditsUsed?: number;
+}): Promise<Subscription> {
   const { data, error } = await getAdmin()
     .from("subscriptions")
     .upsert(
       {
-        user_id: userId,
-        stripe_subscription_id: stripeSubscriptionId,
-        stripe_price_id: stripePriceId,
-        type,
-        plan,
-        status,
-        current_period_start: currentPeriodStart,
-        current_period_end: currentPeriodEnd,
-        cancel_at_period_end: cancelAtPeriodEnd,
-        credits_limit: creditsLimit,
-        // preservar credits_used si se prove, si no dejar el default 0
-        ...(existingCreditsUsed !== undefined ? { credits_used: existingCreditsUsed } : {}),
+        user_id: params.userId,
+        stripe_subscription_id: params.stripeSubscriptionId,
+        stripe_price_id: params.stripePriceId,
+        plan: "brota",
+        status: params.status,
+        current_period_start: params.currentPeriodStart,
+        current_period_end: params.currentPeriodEnd,
+        cancel_at_period_end: params.cancelAtPeriodEnd ?? false,
+        credits_limit: getPlanCreditsLimit("brota"),
+        ...(params.existingCreditsUsed !== undefined
+          ? { credits_used: params.existingCreditsUsed }
+          : {}),
         updated_at: new Date().toISOString(),
       },
-      { onConflict: "stripe_subscription_id" }
+      // Por user_id, no por stripe_subscription_id: la tabla tiene
+      // unique(user_id) y es ese invariante el que hay que respetar.
+      { onConflict: "user_id" }
     )
     .select()
     .single();
@@ -144,386 +161,176 @@ export async function upsertSubscription(
   return data as Subscription;
 }
 
-// Cancelar subscripción (efectivo al siguiente periodo)
-export async function cancelSubscription(
-  userId: string,
-  subscriptionId: string
-): Promise<void> {
+export async function cancelSubscription(userId: string): Promise<void> {
   await getAdmin()
     .from("subscriptions")
-    .update({
-      cancel_at_period_end: true,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", subscriptionId)
+    .update({ cancel_at_period_end: true, updated_at: new Date().toISOString() })
     .eq("user_id", userId);
 }
 
-/**
- * Estado de la cuenta a partir de sus suscripciones.
- *
- * Ya no hay "plan efectivo": cada agente es una suscripción independiente y no
- * existe una jerarquía entre ellas. Lo único que se deriva es si la cuenta está
- * al día y cuántos agentes tiene contratados — que es lo que la UI usa para los
- * avisos de pago y para saber si puede crear agentes.
- */
-export function deriveAccountFromSubscriptions(
-  subscriptions: Subscription[]
-): { status: string; agentsLimit: number } {
-  const active = subscriptions.filter(isEffectivelyActive);
-  const hasPastDue = subscriptions.some(
-    (s) => s.status === "past_due" && isInGracePeriod(s)
-  );
-
-  if (active.length > 0) {
-    return {
-      status: hasPastDue ? "past_due" : "active",
-      agentsLimit: active.length,
-    };
-  }
-
-  // Cancelada pero vigente hasta fin de período: conserva el acceso.
-  const cancelledButCurrent = subscriptions.filter(
-    (s) =>
-      s.status === "canceled" &&
-      s.cancel_at_period_end &&
-      s.current_period_end &&
-      new Date(s.current_period_end) > new Date()
-  );
-  if (cancelledButCurrent.length > 0) {
-    return { status: "active", agentsLimit: cancelledButCurrent.length };
-  }
-
-  return { status: "inactive", agentsLimit: 0 };
-}
-
-// Actualizar accounts basado en subscripciones
+/** Refleja en `accounts` el estado de la suscripción, para lecturas rápidas. */
 export async function recalculateAccount(userId: string): Promise<void> {
-  const subscriptions = await getSubscriptions(userId);
-  const derived = deriveAccountFromSubscriptions(subscriptions);
+  const sub = await getSubscription(userId);
+  const status = !sub
+    ? "inactive"
+    : isEffectivelyActive(sub)
+      ? (sub.status === "past_due" ? "past_due" : "active")
+      : sub.status === "canceled" ? "canceled" : "inactive";
 
-  await getAdmin()
-    .from("accounts")
-    .update({
-      status: derived.status,
-      agents_limit: derived.agentsLimit,
-    })
-    .eq("id", userId);
+  await getAdmin().from("accounts").update({ status }).eq("id", userId);
 }
 
-// ── Verificación de acceso por addon ────────────────────────────
-
-export type AddonAccessCheck = {
-  hasAccess: boolean;
-  subscription: Subscription | null;
-  expiresAt: string | null;
-  reason?: "no_subscription" | "canceled" | "past_due_expired";
-};
-
-// Verificar si un usuario tiene acceso a un addon específico.
-// El addon está disponible si:
-//   1. Hay una suscripción activa de tipo addon con ese plan, O
-//   2. Hay una en past_due dentro de grace period, O
-//   3. Hay una cancelada pero con current_period_end en el futuro
-export async function checkAddonAccess(
-  userId: string,
-  addonPlan: string
-): Promise<AddonAccessCheck> {
-  const subscriptions = await getSubscriptions(userId);
-
-  const matching = subscriptions.filter((s) => s.type === "addon" && s.plan === addonPlan);
-
-  if (matching.length === 0) {
-    return { hasAccess: false, subscription: null, expiresAt: null, reason: "no_subscription" };
-  }
-
-  // Prioridad: active > past_due (grace) > canceled (vigente)
-  const active = matching.find(isEffectivelyActive);
-  if (active) {
-    return {
-      hasAccess: true,
-      subscription: active,
-      expiresAt: active.current_period_end,
-    };
-  }
-
-  const cancelledButCurrent = matching.find(
-    (s) =>
-      s.status === "canceled" &&
-      s.cancel_at_period_end &&
-      s.current_period_end &&
-      new Date(s.current_period_end) > new Date()
-  );
-
-  if (cancelledButCurrent) {
-    return {
-      hasAccess: true,
-      subscription: cancelledButCurrent,
-      expiresAt: cancelledButCurrent.current_period_end,
-    };
-  }
-
-  return {
-    hasAccess: false,
-    subscription: matching[0],
-    expiresAt: null,
-    reason: "past_due_expired",
-  };
-}
-
-// ── Sistema de créditos (por suscripción/agente) ─────────────
+// ── Créditos: un pool ────────────────────────────────────────
 
 export type CreditBalance = {
   used: number;
-  limit: number;
+  limit: number;          // cupo del plan + recargas
   remaining: number;
   percentage: number;
   subscriptionId: string | null;
-  agentType: string;
-  baseCredits: number;     // Credits from subscription plan
-  purchasedCredits: number; // Credits from token pack purchases
+  baseCredits: number;      // del plan
+  purchasedCredits: number; // de packs de tokens
 };
 
-// Obtener balance de créditos para un tipo de agente específico
-export async function getCreditBalance(
-  userId: string,
-  agentType: string
-): Promise<CreditBalance> {
-  // Una suscripción por tipo de agente: `plan` ES el tipo. Antes leadgen se
-  // buscaba aparte, entre las suscripciones "base", porque venía con el plan.
-  const query = getAdmin()
-    .from("subscriptions")
-    .select("id, credits_used, credits_limit")
-    .eq("user_id", userId)
-    .eq("plan", agentType);
+const EMPTY_BALANCE: CreditBalance = {
+  used: 0, limit: 0, remaining: 0, percentage: 0,
+  subscriptionId: null, baseCredits: 0, purchasedCredits: 0,
+};
 
-  const { data } = await query
-    .in("status", ["active", "trialing"])
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+/** Saldo del pool del usuario. Ya no lleva `agentType`: la bolsa es una sola. */
+export async function getCreditBalance(userId: string): Promise<CreditBalance> {
+  const sub = await getSubscription(userId);
+  if (!sub || !isEffectivelyActive(sub)) return EMPTY_BALANCE;
 
-  // Si no hay suscripción activa, buscar past_due en grace period
-  let sub = data;
-  if (!sub) {
-    const pastDueQuery = getAdmin()
-      .from("subscriptions")
-      .select("id, credits_used, credits_limit, current_period_end")
-      .eq("user_id", userId)
-      .eq("plan", agentType);
-
-    const { data: pastDueSub } = await pastDueQuery
-      .eq("status", "past_due")
-      .limit(1)
-      .maybeSingle();
-
-    if (pastDueSub && pastDueSub.current_period_end && new Date(pastDueSub.current_period_end) > new Date()) {
-      sub = pastDueSub;
-    }
-    // En dev, también aceptar past_due
-    if (!sub && isDev && pastDueSub) {
-      sub = pastDueSub;
-    }
-  }
-
-  if (!sub) {
-    return { used: 0, limit: 0, remaining: 0, percentage: 0, subscriptionId: null, agentType, baseCredits: 0, purchasedCredits: 0 };
-  }
-
-  const used = (sub.credits_used as number) || 0;
-  const limit = (sub.credits_limit as number) || 0;
-
-  // Sumar créditos adicionales comprados (pendientes + completados)
   const { data: purchases } = await getAdmin()
     .from("credit_purchases")
     .select("credits_added")
-    .eq("subscription_id", sub.id)
+    .eq("user_id", userId)
     .eq("status", "completed");
 
-  const purchasedCredits = purchases?.reduce((sum, p) => sum + (p.credits_added || 0), 0) || 0;
-  const totalLimit = limit + purchasedCredits;
+  const purchasedCredits = purchases?.reduce((s, p) => s + (p.credits_added || 0), 0) || 0;
+  const base = sub.credits_limit || 0;
+  const total = base + purchasedCredits;
+  const used = sub.credits_used || 0;
 
   return {
     used,
-    limit: totalLimit,
-    remaining: Math.max(0, totalLimit - used),
-    percentage: totalLimit > 0 ? Math.round((used / totalLimit) * 100) : 0,
+    limit: total,
+    remaining: Math.max(0, total - used),
+    percentage: total > 0 ? Math.round((used / total) * 100) : 0,
     subscriptionId: sub.id,
-    agentType,
-    baseCredits: limit,
+    baseCredits: base,
     purchasedCredits,
   };
 }
 
-// Obtener balance de todos los agentes de un usuario
-export async function getAllCreditBalances(userId: string): Promise<CreditBalance[]> {
-  const { data: subs } = await getAdmin()
-    .from("subscriptions")
-    .select("id, plan, type, credits_used, credits_limit, status, current_period_end")
-    .eq("user_id", userId)
-    .in("status", ["active", "trialing", "past_due"]);
-
-  if (!subs) return [];
-
-  const balances: CreditBalance[] = [];
-  for (const sub of subs) {
-    // Skip past_due fuera de grace period
-    if (sub.status === "past_due") {
-      if (!sub.current_period_end || new Date(sub.current_period_end) <= new Date()) {
-        if (!isDev) continue;
-      }
-    }
-
-    // `plan` es directamente el tipo de agente.
-    const agentType = isAgentPlan(sub.plan) ? sub.plan : null;
-    if (!agentType) continue;
-
-    const used = (sub.credits_used as number) || 0;
-    let limit = (sub.credits_limit as number) || 0;
-
-    // Fallback: si credits_limit es 0, calcular desde el plan
-    // (para suscripciones creadas antes de la migración 004)
-    if (limit === 0) {
-      limit = getPlanCreditsLimit(sub.plan);
-      // Actualizar en DB para que no vuelva a pasar
-      if (limit > 0) {
-        getAdmin()
-          .from("subscriptions")
-          .update({ credits_limit: limit })
-          .eq("id", sub.id)
-          .then(() => {});
-      }
-    }
-
-    balances.push({
-      used,
-      limit,
-      remaining: Math.max(0, limit - used),
-      percentage: limit > 0 ? Math.round((used / limit) * 100) : 0,
-      subscriptionId: sub.id,
-      agentType,
-      baseCredits: limit,
-      purchasedCredits: 0,
-    });
-  }
-
-  return balances;
-}
-
-// Verificar si el agente tiene créditos suficientes
-export async function hasEnoughCredits(
-  userId: string,
-  agentType: string,
-  cost: number
-): Promise<boolean> {
-  const balance = await getCreditBalance(userId, agentType);
+export async function hasEnoughCredits(userId: string, cost: number): Promise<boolean> {
+  const balance = await getCreditBalance(userId);
   return balance.remaining >= cost;
 }
 
-// Deducir créditos de la suscripción del agente específico
+/**
+ * Descuenta del pool, atómicamente.
+ *
+ * Delega en la función SQL `deduct_credits`, que hace el chequeo y la escritura
+ * en la MISMA sentencia. La versión anterior leía el saldo, comparaba en JS y
+ * después hacía un UPDATE condicional sin mirar cuántas filas había afectado —
+ * y Supabase no devuelve error cuando un UPDATE no matchea nada. Con dos turnos
+ * en paralelo, el segundo descuento se perdía en silencio y la función igual
+ * devolvía éxito. Con un pool compartido y agentes ilimitados corriendo a la
+ * vez, eso era consumo gratis.
+ *
+ * `agentId` y `operation` no eligen de qué bolsa se descuenta (hay una sola):
+ * sirven para atribuir el gasto.
+ */
 export async function deductCredits(
   userId: string,
   cost: number,
-  agentType: string,
-  _operationType?: string
+  meta?: { agentId?: string; operation?: OperationType }
 ): Promise<{ success: boolean; remaining: number; error?: string }> {
-  const balance = await getCreditBalance(userId, agentType);
-
-  if (!balance.subscriptionId) {
-    return {
-      success: false,
-      remaining: 0,
-      error: `No hay suscripción activa para el agente "${agentType}". Contratalo primero.`,
-    };
-  }
-
-  if (balance.remaining < cost) {
-    return {
-      success: false,
-      remaining: balance.remaining,
-      error: `Créditos insuficientes para ${agentType}. Necesitás ${cost}, tenés ${balance.remaining} disponibles. Actualizá tu plan.`,
-    };
-  }
-
-  // Deducción atómica: solo incrementar si credits_used no cambió (optimistic lock)
-  const { error } = await getAdmin()
-    .from("subscriptions")
-    .update({ credits_used: balance.used + cost })
-    .eq("id", balance.subscriptionId)
-    .eq("credits_used", balance.used); // CAS: solo si no cambió
+  const { data, error } = await getAdmin().rpc("deduct_credits", {
+    p_user_id: userId,
+    p_amount: cost,
+  });
 
   if (error) {
+    return { success: false, remaining: 0, error: `Error deduciendo créditos: ${error.message}` };
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row?.ok) {
     return {
       success: false,
-      remaining: balance.remaining,
-      error: `Error deduciendo créditos: ${error.message}`,
+      remaining: row?.remaining ?? 0,
+      error:
+        `Créditos insuficientes: necesitás ${cost} y te quedan ${row?.remaining ?? 0}. ` +
+        `Recargá tokens o ampliá tu plan.`,
     };
   }
 
-  return {
-    success: true,
-    remaining: balance.remaining - cost,
-  };
+  void meta; // la atribución por agente sale de agent_jobs (agent_id + tokens_used)
+  return { success: true, remaining: row.remaining };
 }
 
-// Resetear créditos de una suscripción específica (al renovar)
-export async function resetSubscriptionCredits(subscriptionId: string): Promise<void> {
-  // Reset credits_used on subscription (base plan credits)
-  // NOTE: credit_purchases are NOT deleted — they persist indefinitely
+// ── Reset mensual ────────────────────────────────────────────
+
+/**
+ * Cierra el mes: archiva el consumo en credit_history y pone el contador en 0.
+ * Las recargas NO se borran — son compradas, no parte del cupo mensual.
+ *
+ * El breakdown por agente sale de agent_jobs, que ya guarda agent_id y
+ * credit_cost: con un pool único, "¿quién se comió los tokens?" tiene que poder
+ * responderse, y esa es la única fuente que lo sabe.
+ */
+export async function resetMonthlyCredits(userId: string): Promise<void> {
+  const sub = await getSubscription(userId);
+  if (!sub) return;
+
+  const now = new Date();
+  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const monthKey = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`;
+
+  const start = prev.toISOString();
+  const end = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+
+  const { data: jobs } = await getAdmin()
+    .from("agent_jobs")
+    .select("agent_id, credit_cost")
+    .eq("user_id", userId)
+    .gte("created_at", start)
+    .lt("created_at", end);
+
+  const breakdown: Record<string, number> = {};
+  for (const j of jobs || []) {
+    const key = (j.agent_id as string) || "sin_agente";
+    breakdown[key] = (breakdown[key] || 0) + ((j.credit_cost as number) || 0);
+  }
+
+  await getAdmin().from("credit_history").upsert(
+    {
+      user_id: userId,
+      month: monthKey,
+      credits_used: sub.credits_used || 0,
+      credits_limit: sub.credits_limit || 0,
+      breakdown,
+    },
+    { onConflict: "user_id,month" }
+  );
+
   await getAdmin()
     .from("subscriptions")
-    .update({ credits_used: 0 })
+    .update({ credits_used: 0, updated_at: new Date().toISOString() })
+    .eq("id", sub.id);
+}
+
+/** Reset al renovar (invoice.paid). Las recargas sobreviven. */
+export async function resetSubscriptionCredits(subscriptionId: string): Promise<void> {
+  await getAdmin()
+    .from("subscriptions")
+    .update({ credits_used: 0, updated_at: new Date().toISOString() })
     .eq("id", subscriptionId);
 }
 
-// Resetear créditos de todas las suscripciones de un usuario
-export async function resetMonthlyCredits(userId: string): Promise<void> {
-  const { data: subs } = await getAdmin()
-    .from("subscriptions")
-    .select("id, plan, type, credits_used, credits_limit")
-    .eq("user_id", userId)
-    .in("status", ["active", "trialing"]);
-
-  if (!subs) return;
-
-  const now = new Date();
-  const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const monthKey = `${prevMonth.getFullYear()}-${String(prevMonth.getMonth() + 1).padStart(2, "0")}`;
-
-  // Construir breakdown por tipo
-  const breakdown: Record<string, number> = {};
-  let totalUsed = 0;
-  let totalLimit = 0;
-
-  for (const sub of subs) {
-    const used = (sub.credits_used as number) || 0;
-    const limit = (sub.credits_limit as number) || 0;
-    breakdown[sub.plan] = used;
-    totalUsed += used;
-    totalLimit += limit;
-  }
-
-  // Guardar historial
-  await getAdmin()
-    .from("credit_history")
-    .upsert({
-      user_id: userId,
-      month: monthKey,
-      credits_used: totalUsed,
-      credits_limit: totalLimit,
-      breakdown,
-    }, { onConflict: "user_id,month" });
-
-  // Resetear cada suscripción
-  for (const sub of subs) {
-    await getAdmin()
-      .from("subscriptions")
-      .update({ credits_used: 0 })
-      .eq("id", sub.id);
-  }
-}
-
-// Obtener historial de créditos
 export async function getCreditHistory(userId: string, months = 6) {
   const { data } = await getAdmin()
     .from("credit_history")

@@ -2,10 +2,11 @@
   "name": "brota-saas",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@11.17.0+sha512.cca3cea332ad254bb84145f966d19f4879615210346fc92c79a047f23a0d7b3cca3c3792f0076ba1f1831d277efbcf0a9119b31a9a60eca7fb3d6231f331ef72",
   "scripts": {
     "dev": "next dev",
-    "dev:all": "concurrently \"npm run dev\" \"npm --prefix ../worker run dev\"",
-    "start:all": "concurrently \"npm run start\" \"npm --prefix ../worker run start:shared\"",
+    "dev:all": "concurrently \"pnpm run dev\" \"pnpm --dir ../worker run dev\"",
+    "start:all": "concurrently \"pnpm run start\" \"pnpm --dir ../worker run start:shared\"",
     "build": "next build",
     "test": "vitest run",
     "test:watch": "vitest",

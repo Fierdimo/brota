@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { agentPlanInfo, isAgentPlan } from "@/lib/plans";
+import { PLAN } from "@/lib/plans";
 import Link from "next/link";
 
 export default function SignupPage() {
@@ -17,17 +17,16 @@ export default function SignupPage() {
 function SignupForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const planParam = searchParams.get("plan") || "starter";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "error" | "done">("idle");
   const [msg, setMsg] = useState("");
 
-  // Un solo catálogo: el parámetro es directamente el tipo de agente.
-  const selected = isAgentPlan(planParam) ? agentPlanInfo(planParam) : null;
-  const planName = selected?.name ?? planParam;
-  const planPrice = selected?.price ?? "";
+  // Hay un solo plan: ya no se elige nada en el signup. El `?plan=` que
+  // mandaban los links viejos se ignora.
+  const planName = PLAN.name;
+  const planPrice = PLAN.price;
 
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
@@ -68,11 +67,7 @@ function SignupForm() {
     }
 
     // 3. Redirect a checkout con el plan
-    const res = await fetch("/api/checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ plan: planParam }),
-    });
+    const res = await fetch("/api/checkout", { method: "POST" });
 
     const checkoutData = await res.json();
 
@@ -100,7 +95,7 @@ function SignupForm() {
         }}>
           <div>
             <div style={{ fontWeight: 600 }}>{planName}</div>
-            <div className="muted" style={{ fontSize: 12 }}>{selected?.description ?? "Agente"}</div>
+            <div className="muted" style={{ fontSize: 12 }}>Agentes ilimitados, los 3 tipos</div>
           </div>
           <div style={{ fontSize: 18, fontWeight: 700 }}>
             {planPrice}<span style={{ fontSize: 12, color: "var(--muted)" }}>/mes</span>

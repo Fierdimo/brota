@@ -12,24 +12,24 @@ App Next.js 15 (App Router) en `saas/`, auth con Supabase, sin Tailwind
 
 ```bash
 cd saas
-npx next dev -p 3737   # en background
+pnpm exec next dev -p 3737   # en background
 ```
 
-**Borrá `.next` antes si corriste `npm run build`.** `next build` y `next dev`
+**Borrá `.next` antes si corriste `pnpm run build`.** `next build` y `next dev`
 comparten el directorio y se pisan: el síntoma es que una ruta sirve HTML pero
 su chunk `/_next/static/chunks/app/<ruta>/page.js` da 404. La página queda sin
 hidratar — skeleton eterno y el header público en vez del sidebar — y parece un
 bug del código cuando no lo es.
 
 ```bash
-rm -rf .next && npx next dev -p 3737
+rm -rf .next && pnpm exec next dev -p 3737
 # después precalentá las rutas para que dev compile los chunks:
 for p in /dashboard /agents /support-tickets /leads; do curl -s -o /dev/null localhost:3737$p; done
 ```
 
-**Corolario: si corrés `npm run build`, dejá `.next` borrado antes de terminar.**
+**Corolario: si corrés `pnpm run build`, dejá `.next` borrado antes de terminar.**
 El síntoma para quien retome el dev server es un 500 con
-`ENOENT ... .next/server/vendor-chunks/@supabase.js`. Preferí `npx tsc --noEmit`
+`ENOENT ... .next/server/vendor-chunks/@supabase.js`. Preferí `pnpm exec tsc --noEmit`
 para chequear que compila; un `build` completo solo cuando haga falta de verdad,
 y con `rm -rf .next` después.
 
@@ -56,8 +56,8 @@ expires_in, token_type: "bearer", user}))`. El `project-ref` es el subdominio de
 
 ## 3. Manejar con Playwright
 
-`npm i -D playwright && npx playwright install chromium` (desinstalalo al
-terminar; no es dependencia del proyecto).
+`pnpm add -D playwright && pnpm exec playwright install chromium` (desinstalalo
+al terminar; no es dependencia del proyecto).
 
 El overlay de dev de Next monta un `<nextjs-portal>` a pantalla completa que se
 come todos los clicks. Ocultalo con `addInitScript`:

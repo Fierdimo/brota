@@ -5,10 +5,13 @@ import { Card, Badge, EmptyState, Icon, Stat, Skeleton } from "@/components/ui";
 
 /**
  * El pipeline de leads vivía solo en /leads, una página aparte sin relación con el
- * agente LeadGen — el mismo hueco que Documentos/Configuración tenían antes de la
- * migración 032. Acá vive lo mismo que produce ESTE agente puntual (resuelto vía su
- * area_id), igual que Content tiene sus piezas y Support sus conversaciones/tickets en
- * su propia pestaña de Actividad.
+ * agente LeadGen — el mismo hueco que Documentos/Configuración tenían antes. Acá vive
+ * lo que produce ESTE agente, igual que Content tiene sus piezas y Support sus
+ * conversaciones/tickets en su propia pestaña de Actividad.
+ *
+ * Los leads ahora cuelgan del agente directamente (`leads.agent_id`). Antes había que
+ * resolver primero su `area_id` con un fetch extra, y hasta que ese fetch volvía la
+ * pestaña no podía ni empezar a cargar.
  */
 
 type Lead = {
@@ -50,22 +53,13 @@ const FIT_META: Record<string, { tone: Tone; accent: string }> = {
 const money = (n: number) => `$${n.toLocaleString("es-CO")}`;
 
 export function LeadsPipelineTab({ agentId }: { agentId: string }) {
-  const [areaId, setAreaId] = useState<string | null>(null);
-  const [resolvingArea, setResolvingArea] = useState(true);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [filter, setFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetch(`/api/agents/${agentId}/area`)
-      .then((r) => r.json())
-      .then((data) => setAreaId(data.area?.id ?? null))
-      .finally(() => setResolvingArea(false));
-  }, [agentId]);
-
-  async function load(currentAreaId: string) {
+  async function load() {
     setLoading(true);
-    const params = new URLSearchParams({ area_id: currentAreaId });
+    const params = new URLSearchParams({ agent_id: agentId });
     if (filter) params.set("state", filter);
     const res = await fetch(`/api/leads?${params}`);
     const data = await res.json();
@@ -74,9 +68,9 @@ export function LeadsPipelineTab({ agentId }: { agentId: string }) {
   }
 
   useEffect(() => {
-    if (areaId) load(areaId);
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [areaId, filter]);
+  }, [agentId, filter]);
 
   async function changeState(leadId: string, state: string) {
     setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, pipeline_state: state } : l)));
@@ -85,20 +79,10 @@ export function LeadsPipelineTab({ agentId }: { agentId: string }) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ lead_id: leadId, state }),
     });
-    if (areaId) load(areaId);
+    load();
   }
 
-  if (resolvingArea) return <p className="muted">Cargando pipeline...</p>;
-
-  if (!areaId) {
-    return (
-      <EmptyState
-        icon="pipeline"
-        title="Todavía no configuraste este agente"
-        text="Completá la configuración (tipo de negocio, ciudad, objetivo) para que empiece a extraer y clasificar leads."
-      />
-    );
-  }
+  if (loading && leads.length === 0) return <p className="muted">Cargando pipeline...</p>;
 
   const groups = STATES.reduce((acc, s) => {
     acc[s] = leads.filter((l) => l.pipeline_state === s);

@@ -102,7 +102,7 @@ export async function GET(_req: Request, { params }: Params) {
 
   const [stats, creditBalance] = await Promise.all([
     getAgentUsageStats(id),
-    getCreditBalance(user.id, agent.type),
+    getCreditBalance(user.id),
   ]);
 
   // Pruebas de este mes: ya no hay tope, se informan para dar contexto de gasto

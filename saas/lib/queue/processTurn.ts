@@ -38,7 +38,7 @@ export async function processTurnJob(job: TurnJob): Promise<void> {
   if (delivery.channel === "whatsapp") {
     await sendWhatsAppMessage(delivery.to, result.output, delivery.credentials);
     if (delivery.platformProvided) {
-      await deductCredits(job.user_id, PLATFORM_WHATSAPP_CREDIT_COST, payload.type);
+      await deductCredits(job.user_id, PLATFORM_WHATSAPP_CREDIT_COST, { agentId: job.agent_id, operation: "whatsapp_send" });
     }
   } else {
     await sendTelegramMessage(delivery.to, result.output, delivery.botToken);

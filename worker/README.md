@@ -27,13 +27,13 @@ solo necesita `tsx` para ejecutarse.
 Desde la raíz del repo, el web y el worker juntos:
 
 ```bash
-cd saas && npm run dev:all      # web + worker (usa la misma saas/.env.local)
+cd saas && pnpm run dev:all      # web + worker (usa la misma saas/.env.local)
 ```
 
 O solo el worker (usa `../saas/.env.local`):
 
 ```bash
-cd worker && npm install && npm run dev
+cd worker && pnpm install && pnpm run dev
 ```
 
 ## Desplegar en su propia VPS
@@ -46,7 +46,7 @@ cd worker && npm install && npm run dev
 git clone <repo> && cd growth-plan
 
 # 2. Instalá deps del app (incluye los browsers de Playwright/Puppeteer) y del worker
-cd saas && npm ci && npx playwright install --with-deps chromium && cd ../worker && npm ci
+cd saas && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium && cd ../worker && pnpm install --frozen-lockfile
 
 # 3. Env del worker (MISMOS valores que el web — comparten la Supabase)
 cat > .env.local <<EOF
@@ -57,7 +57,7 @@ WORKER_CONCURRENCY=5        # opcional, default 5
 EOF
 
 # 4. Corré con un process manager (pm2 / systemd)
-npm start                    # = tsx --env-file=.env.local worker.ts
+pnpm start                   # = tsx --env-file=.env.local worker.ts
 ```
 
 Ejemplo systemd (`/etc/systemd/system/brota-worker.service`):
@@ -65,14 +65,14 @@ Ejemplo systemd (`/etc/systemd/system/brota-worker.service`):
 ```ini
 [Service]
 WorkingDirectory=/opt/growth-plan/worker
-ExecStart=/usr/bin/npm start
+ExecStart=/usr/bin/pnpm start
 Restart=always
 User=brota
 [Install]
 WantedBy=multi-user.target
 ```
 
-**En la VPS-web**: corré solo `next start` (o `npm run start` en `saas/`) — **no** `start:all`.
+**En la VPS-web**: corré solo `next start` (o `pnpm run start` en `saas/`) — **no** `start:all`.
 
 ## ffmpeg / Chromium
 

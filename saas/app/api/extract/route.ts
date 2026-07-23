@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
-import { getArea } from "@/lib/area";
+import { getAgent } from "@/lib/agents";
+import { getBusiness } from "@/lib/business";
+import { leadgenConfig } from "@/lib/leadgen";
 import { extractLeads } from "@/lib/extract";
 import { analyzeLeads } from "@/lib/ai/analyze";
 import { saveLeads, markLeadContacted, markLeadContactFailed, markLeadPendingTemplate, type LeadInsert } from "@/lib/leads";
@@ -26,7 +28,7 @@ export async function POST(req: Request) {
   // llevaba su propia contabilidad en `accounts.usage_count`, que el dashboard no
   // muestra: extraías leads, gastabas LLM de verdad, y la barra de créditos de
   // LeadGen seguía en cero.
-  const balance = await getCreditBalance(user.id, "leadgen");
+  const balance = await getCreditBalance(user.id);
   if (balance.limit > 0 && balance.remaining < CREDIT_COSTS.llm_simple) {
     return NextResponse.json(
       {
@@ -38,18 +40,27 @@ export async function POST(req: Request) {
     );
   }
 
-  const { area_id } = await req.json();
-  if (!area_id) return NextResponse.json({ error: "Falta area_id" }, { status: 400 });
+  // Ahora la extracción cuelga del AGENTE, no de un "área": cada agente LeadGen
+  // es una campaña con su propio objetivo y su propia estrategia.
+  const { agent_id } = await req.json();
+  if (!agent_id) return NextResponse.json({ error: "Falta agent_id" }, { status: 400 });
 
-  const area = await getArea(area_id);
-  if (!area || area.user_id !== user.id) {
-    return NextResponse.json({ error: "Área no encontrada" }, { status: 404 });
+  const agent = await getAgent(user.id, agent_id);
+  if (!agent || agent.type !== "leadgen") {
+    return NextResponse.json({ error: "Agente LeadGen no encontrado" }, { status: 404 });
   }
 
+  const business = await getBusiness(user.id);
+  if (!business) {
+    return NextResponse.json({ error: "Configurá tu negocio antes de extraer leads." }, { status: 400 });
+  }
+
+  const config = leadgenConfig(agent);
+
   // 1. Obtener o generar estrategia
-  let strategy: import("@/lib/ai/strategy").ExtractionStrategy | null = area.extraction_strategy;
+  let strategy: import("@/lib/ai/strategy").ExtractionStrategy | null = config.extraction_strategy;
   if (!strategy) {
-    const memory = await getNicheMemory(area.business_type);
+    const memory = await getNicheMemory(business.business_type);
     if (memory?.strategy) {
       strategy = memory.strategy as import("@/lib/ai/strategy").ExtractionStrategy;
     }
@@ -64,8 +75,8 @@ export async function POST(req: Request) {
   // 2. Extraer leads de múltiples fuentes
   const leads = await extractLeads(
     strategy.sources || ["places"],
-    strategy.queries || [`${area.business_type} en ${area.city}`],
-    area.city,
+    strategy.queries || [`${business.business_type} en ${business.city}`],
+    business.city,
     LEADS_PER_RUN,
   );
 
@@ -73,18 +84,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ leads: [], results: [] });
   }
 
-  // 3. Construir contexto desde documentos del usuario
-  const knowledgeContext = await buildKnowledgeContext(user.id, { areaId: area.id });
+  // 3. Contexto desde los documentos.
+  // Lo del negocio MÁS lo propio de esta campaña.
+  const knowledgeContext = await buildKnowledgeContext(user.id, { agentId: agent.id });
 
   // 4. Analizar con IA (contextualizado al área + documentos del usuario)
   const usage = newUsage();
   const analyzed = await analyzeLeads(
     leads,
     {
-      business_type: area.business_type,
-      business_name: area.business_name,
-      description: area.description,
-      objective: area.objective,
+      business_type: business.business_type,
+      business_name: business.name,
+      // El brief de la campaña pisa a la descripción del negocio cuando existe.
+      description: agent.brief?.trim() || business.description,
+      objective: config.objective,
     },
     knowledgeContext,
     3,
@@ -92,21 +105,21 @@ export async function POST(req: Request) {
   );
 
   // 5. Filtrar solo efectivos (fit_score >= threshold)
-  const effective = analyzed.filter((l) => l.fit_score >= area.fit_threshold);
+  const effective = analyzed.filter((l) => l.fit_score >= config.fit_threshold);
 
   // 6. Si no hay memoria, guardar la estrategia usada
-  const existing = await getNicheMemory(area.business_type);
+  const existing = await getNicheMemory(business.business_type);
   if (!existing) {
-    await saveStrategy(area.business_type, strategy as never, strategy.signals);
+    await saveStrategy(business.business_type, strategy as never, strategy.signals);
   }
 
   // 7. Guardar leads efectivos
   const inserts: LeadInsert[] = effective.map((l) => ({
     user_id: user.id,
-    area_id: area.id,
+    agent_id: agent.id,
     nombre: l.nombre,
     industria: l.industria || null,
-    ciudad: l.ciudad || area.city,
+    ciudad: l.ciudad || business.city,
     web: l.web || null,
     telefono: l.telefono || null,
     notas: l.notas || null,
@@ -145,12 +158,12 @@ export async function POST(req: Request) {
         source: lead.source,
       },
       {
-        webhook_url: area.webhook_url,
-        webhook_active: area.webhook_active,
+        webhook_url: config.webhook_url,
+        webhook_active: config.webhook_active,
         whatsapp_number: user.phone || undefined,
-        whatsapp_active: area.whatsapp_active,
-        telegram_chat_id: area.telegram_chat_id || undefined,
-        telegram_active: area.telegram_active,
+        whatsapp_active: config.whatsapp_active,
+        telegram_chat_id: config.telegram_chat_id || undefined,
+        telegram_active: config.telegram_active,
       },
     );
 
@@ -166,37 +179,27 @@ export async function POST(req: Request) {
   // le escribe al lead). Solo corre si el agente tiene WhatsApp propio conectado
   // (migración 033) y una plantilla de Meta configurada — sin eso, cada lead queda
   // marcado "pendiente_plantilla" en vez de intentar un envío que la API rechazaría.
-  const { data: leadgenAgent } = await getAdmin()
-    .from("agents")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("type", "leadgen")
-    .eq("area_id", area.id)
-    .maybeSingle();
-
-  const whatsappCreds = leadgenAgent
-    ? await getWhatsAppCredentialsForAgent(user.id, leadgenAgent.id)
-    : null;
+  const whatsappCreds = await getWhatsAppCredentialsForAgent(user.id, agent.id);
 
   for (const lead of saved) {
     if (!lead.first_message) continue;
     const phone = lead.contact_link?.channel === "whatsapp" ? lead.contact_link.value : lead.telefono;
     if (!phone) continue;
 
-    if (!leadgenAgent || !whatsappCreds || !area.whatsapp_template_name) {
+    if (!whatsappCreds || !config.whatsapp_template_name) {
       await markLeadPendingTemplate(lead.id);
       continue;
     }
 
     try {
-      const conversation = await getOrCreateConversation(user.id, leadgenAgent.id, "whatsapp", phone);
+      const conversation = await getOrCreateConversation(user.id, agent.id, "whatsapp", phone);
       if (!conversation) throw new Error("No se pudo crear la conversación");
 
       const sent = await sendWhatsAppTemplateMessage(
         phone,
-        area.whatsapp_template_name,
-        area.whatsapp_template_lang || "es",
-        [lead.nombre, area.business_name, lead.first_message],
+        config.whatsapp_template_name,
+        config.whatsapp_template_lang || "es",
+        [lead.nombre, business.name, lead.first_message],
         whatsappCreds.credentials,
       );
 
@@ -215,7 +218,7 @@ export async function POST(req: Request) {
   }
 
   // 10. Registrar en memoria del nicho
-  await recordExtraction(area.business_type, leads.length, effective.length);
+  await recordExtraction(business.business_type, leads.length, effective.length);
 
   // 11. Cobrar créditos por lo realmente analizado
   //
@@ -228,7 +231,7 @@ export async function POST(req: Request) {
     perLead <= 2000 ? CREDIT_COSTS.llm_simple : CREDIT_COSTS.llm_complex
   );
   const deduction = analyzed.length > 0
-    ? await deductCredits(user.id, creditsUsed, "leadgen")
+    ? await deductCredits(user.id, creditsUsed, { operation: "search_web" })
     : { remaining: balance.remaining };
 
   const account = await getAccount(user.id);

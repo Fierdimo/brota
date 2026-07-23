@@ -1,7 +1,8 @@
 import { getAdmin } from "@/lib/admin";
 import { getAgentPrompt, initAgentPrompt, renderTemplate } from "@/lib/prompts";
 import { incrementAgentUsage } from "@/lib/agents";
-import { buildKnowledgeContext, injectIntoSystemPrompt } from "@/lib/knowledge/inject";
+import { buildKnowledgeContext, injectIntoSystemPrompt, injectBriefIntoSystemPrompt } from "@/lib/knowledge/inject";
+import { getBusiness, businessToVars, buildBusinessProfileBlock } from "@/lib/business";
 import { deductCredits, getCreditBalance, CREDIT_COSTS } from "@/lib/subscriptions";
 import {
   extractTicketState,
@@ -39,7 +40,6 @@ import {
 } from "@/lib/content-format";
 import { buildOutreachInstructions } from "@/lib/leadgen-outreach";
 import { getLeadByConversationId } from "@/lib/leads";
-import { getAreaAdmin } from "@/lib/area";
 
 // ── Memoria por conversación ──────────────────────────────────
 
@@ -213,7 +213,7 @@ export async function runAgent(
 
   // 0. Verificar saldo. Las pruebas también consumen, pero a costo (ver testCreditsForCost).
   const estimatedCost = isTest ? TEST_CREDIT_ESTIMATE : CREDIT_COSTS.llm_simple;
-  const balance = await getCreditBalance(userId, type);
+  const balance = await getCreditBalance(userId);
   if (balance.remaining < estimatedCost) {
     throw new Error(
       isTest
@@ -247,20 +247,44 @@ export async function runAgent(
   }
   if (!prompt) throw new Error("Agente sin prompt configurado");
 
-  // 2. Renderizar template con variables
-  let systemPrompt = renderTemplate(prompt.system_prompt, vars);
+  // 2. Renderizar template con variables.
+  //
+  // Las del negocio van PRIMERO y las del llamador pisan: `{{business_name}}` y
+  // compañía salen ahora de `businesses`, que es la única fuente. Antes cada
+  // llamador las sacaba de `agent.config`, donde estaban duplicadas por agente
+  // y se desincronizaban solas.
+  const business = await getBusiness(userId);
+  const varsWithBusiness = { ...businessToVars(business), ...vars };
+  let systemPrompt = renderTemplate(prompt.system_prompt, varsWithBusiness);
+
+  // Perfil del negocio, antes que nada: es el marco de todo lo demás.
+  const profileBlock = buildBusinessProfileBlock(business);
+  if (profileBlock) systemPrompt = `${systemPrompt}\n\n${profileBlock}`;
 
   // Overrides por turno (los setea el bloque de Content para composición).
   let modelOverride: string | undefined;
   let maxTokensOverride: number | undefined;
   const userPrompt = userMessage || (prompt.user_prompt_template
-    ? renderTemplate(prompt.user_prompt_template, vars)
+    ? renderTemplate(prompt.user_prompt_template, varsWithBusiness)
     : "");
 
-  // 2b. Inyectar knowledge context del agente
+  // 2b. Conocimiento: el del negocio (que ven todos los agentes) más el de esta
+  // campaña. Antes acá solo entraban los documentos propios del agente, así que
+  // el menú y la lista de precios había que resubirlos a cada campaña nueva.
   const knowledgeContext = await buildKnowledgeContext(userId, { agentId });
   if (knowledgeContext) {
     systemPrompt = injectIntoSystemPrompt(systemPrompt, knowledgeContext);
+  }
+
+  // 2b1. El encargo de ESTA campaña, al final: es lo más específico que hay, así
+  // que tiene que poder pisar tanto al perfil como al conocimiento general.
+  const { data: agentRow } = await getAdmin()
+    .from("agents")
+    .select("brief")
+    .eq("id", agentId)
+    .maybeSingle();
+  if (agentRow?.brief) {
+    systemPrompt = injectBriefIntoSystemPrompt(systemPrompt, agentRow.brief as string);
   }
 
   // 2b2. Content Agent: dos etapas del wizard, en código (no en el template guardado por
@@ -314,13 +338,15 @@ export async function runAgent(
   if (type === "leadgen" && options?.conversationId) {
     const lead = await getLeadByConversationId(options.conversationId);
     if (lead) {
-      const area = await getAreaAdmin(lead.area_id);
+      // El negocio ya está cargado arriba: es el mismo para todos los agentes,
+      // así que no hace falta ir a buscarlo por el lead como cuando cada agente
+      // LeadGen tenía su propia `area` con una copia de estos datos.
       systemPrompt = injectIntoSystemPrompt(systemPrompt, buildOutreachInstructions({
         leadName: lead.nombre,
         painPoints: lead.pain_points ?? [],
         opportunityDetail: lead.opportunity_detail,
-        businessName: area?.business_name || "",
-        businessDescription: area?.description || "",
+        businessName: business?.name || "",
+        businessDescription: business?.description || "",
       }));
     }
   }
@@ -506,7 +532,7 @@ export async function runAgent(
         : CREDIT_COSTS.llm_complex;
 
     // 8. Deducir créditos (también en prueba)
-    const deduction = await deductCredits(userId, creditsUsed, type);
+    const deduction = await deductCredits(userId, creditsUsed, { agentId });
     const creditsRemaining = deduction.remaining;
 
     // 9. Actualizar job con resultados

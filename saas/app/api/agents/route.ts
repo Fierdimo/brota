@@ -8,8 +8,8 @@ import {
 } from "@/lib/agents";
 import { getAccount } from "@/lib/account";
 import { getUncustomizedAgentIds } from "@/lib/prompts";
-import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
-import { checkAddonAccess } from "@/lib/subscriptions";
+import { isAgentType } from "@/lib/agent-meta";
+import { hasActiveSubscription } from "@/lib/subscriptions";
 
 export async function GET() {
   const supabase = await createClient();
@@ -39,66 +39,44 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const body = await req.json();
-  const { type, name, area_id, config, usage_limit } = body as {
+  const { type, name, brief, config } = body as {
     type: AgentType;
     name: string;
-    area_id?: string;
+    brief?: string;
     config?: Record<string, unknown>;
-    usage_limit?: number;
   };
 
   if (!type || !name) {
     return NextResponse.json({ error: "type y name son requeridos" }, { status: 400 });
   }
 
-  const validTypes: AgentType[] = ["leadgen", "support", "content", "research", "invoice"];
-  if (!validTypes.includes(type)) {
+  // Los tres tipos existentes se pueden crear: ya no hay tipos "Próximamente".
+  if (!isAgentType(type)) {
     return NextResponse.json({ error: "Tipo de agente inválido" }, { status: 400 });
   }
 
-  // Tipos marcados como "Próximamente": no se crean nuevos. Los que ya existan
-  // siguen funcionando — despublicar un producto no es motivo para romperle la
-  // cuenta a quien ya lo tenía.
-  if (!isAgentTypeAvailable(type)) {
+  // ── Único gate: la suscripción ─────────────────────────────────
+  // Ya no se verifica acceso POR TIPO. La suscripción es una sola y habilita
+  // los tres tipos; antes había que contratar "Contenido" para crear un agente
+  // de contenido, y eso desapareció junto con las suscripciones por tipo.
+  if (!(await hasActiveSubscription(user.id))) {
     return NextResponse.json(
-      { error: `El agente ${agentMeta(type).name} todavía no está disponible.`, required: "coming_soon" },
-      { status: 400 },
-    );
-  }
-
-  // ── Verificar acceso al tipo de agente ─────────────────────────
-  // Cada agente es su propia suscripción: no hay plan base que desbloquee unos
-  // y addons que desbloqueen otros.
-  const access = await checkAddonAccess(user.id, type);
-  if (!access.hasAccess) {
-    return NextResponse.json(
-      {
-        error: `Necesitás contratar el agente ${agentMeta(type).name} para crearlo.`,
-        required: "subscription",
-        agent: type,
-      },
+      { error: "Necesitás una suscripción activa para crear agentes.", required: "subscription" },
       { status: 403 }
     );
   }
 
-  // Un agente por suscripción: no hace falta un límite aparte. Antes el plan
-  // base traía un cupo de agentes; ahora tener la suscripción ES el permiso, y
-  // el chequeo de arriba ya lo cubre.
-  const agents = await getAgents(user.id);
-  if (agents.some((a) => a.type === type)) {
-    return NextResponse.json(
-      { error: `Ya tenés un agente ${agentMeta(type).name}.` },
-      { status: 409 }
-    );
-  }
+  // Agentes ILIMITADOS: ya no hay un tope de uno por tipo. Cada agente es una
+  // campaña, así que tener dos LeadGen (uno para el 2x1, otro para descuentos
+  // del finde) o dos de Contenido (TikTok y Facebook) es el caso normal, no un
+  // error. Lo único que limita es el consumo del pool compartido.
 
   try {
     const agent = await createAgent(user.id, {
       type,
       name,
-      area_id,
+      brief,
       config,
-      usage_limit,
     });
     return NextResponse.json({ agent }, { status: 201 });
   } catch (error) {

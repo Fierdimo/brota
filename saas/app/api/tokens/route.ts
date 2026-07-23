@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAccount } from "@/lib/account";
 import { getStripe } from "@/lib/stripe";
 import { getTokenPack, tokenPackPriceId, type TokenPackKey } from "@/lib/plans";
-import { getSubscriptions } from "@/lib/subscriptions";
+import { getSubscription, isEffectivelyActive } from "@/lib/subscriptions";
 import { getAdmin } from "@/lib/admin";
 
 // Valid token pack keys
@@ -41,11 +41,10 @@ export async function POST(req: Request) {
   // Find the subscription to link this purchase to
   let targetSubId = subscription_id;
   if (!targetSubId) {
-    // Find the first active subscription for this user
-    const subs = await getSubscriptions(user.id);
-    const activeSub = subs.find((s) => s.status === "active" || s.status === "trialing");
-    if (activeSub) {
-      targetSubId = activeSub.id;
+    // Hay una sola suscripción por usuario: la recarga se ata a ésa.
+    const sub = await getSubscription(user.id);
+    if (sub && isEffectivelyActive(sub)) {
+      targetSubId = sub.id;
     }
   }
 

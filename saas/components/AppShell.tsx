@@ -46,6 +46,9 @@ const SECTIONS: NavSection[] = [
   {
     title: "Agentes",
     items: [
+      // El negocio va primero porque es requisito de todo lo de abajo: los
+      // agentes leen su identidad y su conocimiento de acá.
+      { href: "/negocio", label: "Mi negocio", icon: "knowledge" },
       { href: "/agents", label: "Mis agentes", icon: "agents" },
       { href: "/agents/new", label: "Crear agente", icon: "plus" },
     ],

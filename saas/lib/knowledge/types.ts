@@ -3,7 +3,9 @@ export type OcrStatus = "pending" | "processing" | "done" | "error";
 export type KnowledgeDoc = {
   id: string;
   user_id: string;
-  area_id: string | null;
+  business_id: string;
+  /** null = conocimiento del negocio (lo ven todos los agentes). */
+  agent_id: string | null;
   filename: string;
   file_type: string;
   file_size: number | null;

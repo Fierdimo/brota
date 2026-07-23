@@ -749,7 +749,30 @@ export function ContentPiecesTab({ agentId, platforms }: { agentId: string; plat
     try {
       const res = await fetch(`/api/agents/${agentId}/content-drafts`);
       const data = await res.json();
-      setDrafts(data.drafts || []);
+      const list: ContentDraft[] = data.drafts || [];
+      setDrafts(list);
+      // Traer las salidas de cada libreto de una: así la lista muestra cuántas piezas
+      // produjo cada uno sin tener que abrir cada acordeón. Sin esto, "Ver salidas"
+      // arrancaba en 0 aunque el libreto ya tuviera piezas generadas.
+      const results = await Promise.all(
+        list.map(async (d) => {
+          try {
+            const r = await fetch(`/api/agents/${agentId}/content-outputs?draft_id=${d.id}`);
+            const od = await r.json();
+            return [d.id, (od.outputs || []) as ContentOutput[]] as const;
+          } catch {
+            return [d.id, [] as ContentOutput[]] as const;
+          }
+        })
+      );
+      setOutputsByDraft(Object.fromEntries(results));
+      // Abrir por defecto los libretos que ya tienen piezas: lo que el usuario produjo
+      // es lo que vino a ver, no debería estar escondido detrás de un click.
+      setExpanded((prev) => {
+        const next = { ...prev };
+        for (const [id, outs] of results) if (outs.length > 0 && next[id] === undefined) next[id] = true;
+        return next;
+      });
     } catch { /* ignore */ }
     setLoading(false);
   }
@@ -864,38 +887,43 @@ export function ContentPiecesTab({ agentId, platforms }: { agentId: string; plat
                   </span>
                 </div>
 
-                <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
                   {draft.status === "draft" && (
                     <button
-                      className="btn btn-ghost"
-                      style={{ fontSize: 11, padding: "4px 10px" }}
+                      className="btn"
+                      style={{ fontSize: 12, padding: "5px 12px" }}
                       onClick={() => setWizard({ initialDraft: draft, initialStep: "draft_review" })}
                     >
-                      Continuar
+                      Continuar libreto
                     </button>
                   )}
+                  {/* Acción principal del libreto aprobado: generar OTRA pieza. Antes decía
+                      "+ Agregar plataforma" en gris — nadie entendía que ése era el camino
+                      para sacar varias piezas del mismo libreto. Ahora es el botón sólido. */}
                   {draft.status === "approved" && (
                     <button
-                      className="btn btn-ghost"
-                      style={{ fontSize: 11, padding: "4px 10px" }}
+                      className="btn"
+                      style={{ fontSize: 12, padding: "5px 12px" }}
                       onClick={() => setWizard({ initialDraft: draft, initialStep: "platform_selection" })}
                     >
-                      + Agregar plataforma
+                      {outputs.length > 0 ? "+ Generar otra pieza" : "+ Generar pieza"}
+                    </button>
+                  )}
+                  {outputs.length > 0 && (
+                    <button
+                      className="btn btn-ghost"
+                      style={{ fontSize: 12, padding: "5px 10px" }}
+                      onClick={() => toggleExpand(draft.id)}
+                    >
+                      {isExpanded ? "Ocultar piezas" : `Ver piezas (${outputs.length})`}
                     </button>
                   )}
                   <button
                     className="btn btn-ghost"
-                    style={{ fontSize: 11, padding: "4px 10px", color: "var(--danger)" }}
+                    style={{ fontSize: 12, padding: "5px 10px", color: "var(--danger)", marginLeft: "auto" }}
                     onClick={() => deleteDraft(draft.id)}
                   >
                     Eliminar
-                  </button>
-                  <button
-                    className="btn btn-ghost"
-                    style={{ fontSize: 11, padding: "4px 10px", marginLeft: "auto" }}
-                    onClick={() => toggleExpand(draft.id)}
-                  >
-                    {isExpanded ? "▼ Ocultar salidas" : `▶ Ver salidas${outputs.length ? ` (${outputs.length})` : ""}`}
                   </button>
                 </div>
 

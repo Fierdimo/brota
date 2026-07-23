@@ -7,7 +7,7 @@ export type ContactStatus = "no_contactado" | "pendiente_plantilla" | "enviado" 
 export type Lead = {
   id: string;
   user_id: string;
-  area_id: string;
+  agent_id: string;
   nombre: string;
   industria: string | null;
   ciudad: string | null;
@@ -37,7 +37,7 @@ export type Lead = {
 
 export type LeadInsert = {
   user_id: string;
-  area_id: string;
+  agent_id: string;
   nombre: string;
   industria?: string | null;
   ciudad?: string | null;
@@ -82,7 +82,7 @@ export async function saveLeads(leads: LeadInsert[]): Promise<Lead[]> {
 export async function getLeads(
   userId: string,
   opts?: {
-    area_id?: string;
+    agent_id?: string;
     pipeline_state?: string;
     limit?: number;
   },
@@ -94,11 +94,18 @@ export async function getLeads(
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
-  if (opts?.area_id) query = query.eq("area_id", opts.area_id);
+  if (opts?.agent_id) query = query.eq("agent_id", opts.agent_id);
   if (opts?.pipeline_state) query = query.eq("pipeline_state", opts.pipeline_state);
   if (opts?.limit) query = query.limit(opts.limit);
 
-  const { data } = await query;
+  const { data, error } = await query;
+  // Descartar el error hacía que un problema de permisos se viera igual que
+  // "no hay leads": la lista salía vacía y no había nada que investigar. Un
+  // GRANT faltante para `authenticated` pasó desapercibido justamente así.
+  if (error) {
+    console.error("[leads] Error consultando leads:", error.message);
+    throw new Error(`No se pudieron cargar los leads: ${error.message}`);
+  }
   return data || [];
 }
 

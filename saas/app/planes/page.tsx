@@ -4,31 +4,39 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { AGENT_PLAN_KEYS, agentPlanInfo, type AgentPlanKey } from "@/lib/plans";
-import { agentMeta, isAgentTypeAvailable } from "@/lib/agent-meta";
+import { PLAN, TOKEN_PACKS } from "@/lib/plans";
 import {
   Card, CardHeader, CardBody, Button, Badge, Banner, Progress,
-  IconBox, Icon, PageHeader, Skeleton,
+  Icon, PageHeader, Skeleton,
 } from "@/components/ui";
 
 /**
- * Catálogo de agentes.
+ * Plan y créditos.
  *
- * Antes tenía dos secciones: "planes base" arriba y "agentes independientes"
- * abajo. Esa división venía del modelo de cobro viejo, no de nada que le
- * importara al cliente: hoy cada agente es una suscripción y se muestran todos
- * en la misma grilla.
+ * Antes esto era un catálogo: una card por tipo de agente, cada una su propia
+ * suscripción. Eso desapareció — hay un plan que da acceso a todo, y agentes
+ * ilimitados. Lo que queda por decidir no es "cuál contrato" sino "cuántos
+ * créditos necesito", así que la página gira alrededor del saldo y de las
+ * recargas, que ahora son la única forma de conseguir más.
  */
 
 type Subscription = {
   id: string;
-  type: string;
   plan: string;
   status: string;
   cancel_at_period_end: boolean;
   current_period_end: string | null;
   credits_used: number;
   credits_limit: number;
+};
+
+type Balance = {
+  used: number;
+  limit: number;
+  remaining: number;
+  percentage: number;
+  baseCredits: number;
+  purchasedCredits: number;
 };
 
 type CreditHistoryItem = {
@@ -45,225 +53,214 @@ export default function PlanesPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [user, setUser] = useState<{ id: string } | null>(null);
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [creditHistory, setCreditHistory] = useState<CreditHistoryItem[]>([]);
+  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [active, setActive] = useState(false);
+  const [balance, setBalance] = useState<Balance | null>(null);
+  const [history, setHistory] = useState<CreditHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    async function load() {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      setUser(user);
+  useEffect(() => { load(); }, []);
 
-      if (user) {
-        const [subsRes, historyRes] = await Promise.all([
-          fetch("/api/subscriptions"),
-          fetch("/api/credit-history"),
-        ]);
-        const subsData = await subsRes.json();
-        setSubscriptions(subsData.subscriptions || []);
-        if (historyRes.ok) {
-          const histData = await historyRes.json();
-          setCreditHistory(histData.history || []);
-        }
-      }
-      setLoading(false);
+  async function load() {
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    setUser(user);
+
+    if (user) {
+      const [subRes, balRes, histRes] = await Promise.all([
+        fetch("/api/subscriptions"),
+        fetch("/api/credit-balances"),
+        fetch("/api/credit-history"),
+      ]);
+      const subData = await subRes.json();
+      setSubscription(subData.subscription ?? null);
+      setActive(!!subData.active);
+      if (balRes.ok) setBalance((await balRes.json()).balance ?? null);
+      if (histRes.ok) setHistory((await histRes.json()).history || []);
     }
-    load();
-  }, []);
+    setLoading(false);
+  }
 
-  const isDev = process.env.NODE_ENV !== "production";
-  const isSubActive = (s: Subscription) =>
-    s.status === "active" ||
-    s.status === "trialing" ||
-    (isDev && s.status === "past_due") ||
-    (s.status === "past_due" &&
-      !!s.current_period_end &&
-      new Date(s.current_period_end) > new Date());
-
-  const subFor = (key: AgentPlanKey) =>
-    subscriptions.find((s) => s.plan === key && isSubActive(s)) ?? null;
-
-  async function handleChoose(key: AgentPlanKey) {
-    if (!user) {
-      router.push(`/signup?plan=${key}`);
-      return;
-    }
-    setBusy(key);
+  async function handleSubscribe() {
+    if (!user) { router.push("/signup"); return; }
+    setBusy("plan");
     setError("");
-    const res = await fetch("/api/checkout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ plan: key }),
-    });
+    const res = await fetch("/api/checkout", { method: "POST" });
     const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Error");
-      setBusy(null);
-      return;
-    }
+    if (!res.ok) { setError(data.error || "Error"); setBusy(null); return; }
     window.location.href = data.url;
   }
 
-  async function handleCancel(subId: string) {
-    if (!confirm("¿Cancelar esta suscripción? Seguirá activa hasta el final del periodo.")) return;
-    setBusy(subId);
-    await fetch("/api/cancel", {
+  async function handleBuyTokens(pack: string) {
+    setBusy(pack);
+    setError("");
+    const res = await fetch("/api/tokens", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription_id: subId }),
+      body: JSON.stringify({ pack }),
     });
-    const res = await fetch("/api/subscriptions");
     const data = await res.json();
-    setSubscriptions(data.subscriptions || []);
+    if (!res.ok) { setError(data.error || "Error"); setBusy(null); return; }
+    window.location.href = data.url;
+  }
+
+  async function handleCancel() {
+    if (!confirm("¿Cancelar la suscripción? Seguirá activa hasta el final del período.")) return;
+    setBusy("cancel");
+    const res = await fetch("/api/cancel", { method: "POST" });
+    if (!res.ok) setError((await res.json()).error || "Error");
+    await load();
     setBusy(null);
   }
 
-  const active = subscriptions.filter(isSubActive);
+  const pct = balance?.percentage ?? 0;
 
   return (
-    <div className="wrap stack-lg" style={{ maxWidth: 1060 }}>
+    <div className="wrap stack-lg" style={{ maxWidth: 900 }}>
       <PageHeader
-        title="Agentes"
-        subtitle="Contratá solo los que necesites. Cada uno trae su cupo mensual de créditos; si te quedás corto, recargás. Precios en USD, cancelás cuando quieras."
+        title="Plan y créditos"
+        subtitle="Una suscripción, agentes ilimitados y una sola bolsa de créditos para todo. Precios en USD, cancelás cuando quieras."
       />
 
       {error && <Banner tone="danger" title={error} />}
 
-      {/* ── Suscripciones activas ────────────────────────────────────────── */}
-      {user && !loading && active.length > 0 && (
-        <Card flush>
-          <CardHeader title="Tus agentes" subtitle={`${active.length} activo${active.length > 1 ? "s" : ""}`} icon="agents" />
-          <div className="list">
-            {active.map((s) => {
-              const meta = agentMeta(s.plan);
-              const pct = s.credits_limit > 0 ? (s.credits_used / s.credits_limit) * 100 : 0;
-              return (
-                <div key={s.id} className="list-item">
-                  <IconBox name={meta.icon} accent={meta.accent} tint={meta.tint} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="cluster" style={{ gap: "var(--sp-2)" }}>
-                      <span className="strong">{meta.name}</span>
-                      {s.status === "past_due" && <Badge tone="warn">Pago pendiente</Badge>}
-                      {s.cancel_at_period_end && s.current_period_end && (
-                        <Badge tone="outline">
-                          Se cancela el {new Date(s.current_period_end).toLocaleDateString("es")}
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="text-sm muted tnum">
-                      {fmt(s.credits_used)} / {fmt(s.credits_limit)} créditos
-                    </div>
+      {loading ? (
+        <Skeleton height={220} radius={15} />
+      ) : active && subscription ? (
+        <>
+          {/* ── Saldo del pool ─────────────────────────────────────────── */}
+          <Card flush>
+            <CardHeader
+              title="Tu saldo"
+              subtitle="Lo consumen todos tus agentes, de la misma bolsa."
+              icon="plans"
+              action={
+                subscription.cancel_at_period_end && subscription.current_period_end ? (
+                  <Badge tone="outline">
+                    Se cancela el {new Date(subscription.current_period_end).toLocaleDateString("es")}
+                  </Badge>
+                ) : subscription.status === "past_due" ? (
+                  <Badge tone="warn">Pago pendiente</Badge>
+                ) : (
+                  <Badge tone="success">Activa</Badge>
+                )
+              }
+            />
+            <CardBody>
+              <div className="stack">
+                <div>
+                  <div className="cluster-between" style={{ marginBottom: 6 }}>
+                    <span className="text-sm secondary strong">Créditos usados</span>
+                    <span className="text-sm tnum muted">
+                      {fmt(balance?.used ?? 0)} / {fmt(balance?.limit ?? 0)}
+                    </span>
                   </div>
-                  <div style={{ width: 130 }}>
-                    <Progress value={pct} tone={pct >= 90 ? "is-danger" : pct >= 75 ? "is-warn" : ""} small />
+                  <Progress value={pct} tone={pct >= 90 ? "is-danger" : pct >= 75 ? "is-warn" : ""} />
+                  <div className="text-xs faint tnum" style={{ marginTop: 4 }}>
+                    {fmt(balance?.remaining ?? 0)} disponibles
+                    {(balance?.purchasedCredits ?? 0) > 0 && (
+                      <> · {fmt(balance!.baseCredits)} del plan + {fmt(balance!.purchasedCredits)} recargados</>
+                    )}
                   </div>
-                  {!s.cancel_at_period_end && (
+                </div>
+
+                {pct >= 75 && (
+                  <Banner tone="warn" title="Te estás quedando sin créditos">
+                    Recargá abajo para no quedarte sin agentes a mitad de mes.
+                  </Banner>
+                )}
+
+                {!subscription.cancel_at_period_end && (
+                  <div>
                     <Button
                       variant="subtle" size="sm"
-                      onClick={() => handleCancel(s.id)}
-                      loading={busy === s.id}
+                      onClick={handleCancel}
+                      loading={busy === "cancel"}
                       style={{ color: "var(--danger)" }}
                     >
-                      Cancelar
+                      Cancelar suscripción
                     </Button>
-                  )}
-                </div>
-              );
-            })}
+                  </div>
+                )}
+              </div>
+            </CardBody>
+          </Card>
+
+          {/* ── Recargas ───────────────────────────────────────────────── */}
+          <Card flush>
+            <CardHeader
+              title="Recargar créditos"
+              subtitle="Se suman a tu saldo y no vencen al terminar el mes."
+              icon="zap"
+            />
+            <CardBody>
+              <div className="grid-auto" style={{ ["--min" as string]: "200px" }}>
+                {TOKEN_PACKS.map((p) => (
+                  <div key={p.key} className="stack" style={{
+                    padding: "var(--sp-4)", border: "1px solid var(--line)",
+                    borderRadius: "var(--radius)", gap: "var(--sp-2)",
+                  }}>
+                    <div className="cluster-between">
+                      <span className="strong tnum">{fmt(p.credits)}</span>
+                      {p.savings && <Badge tone="success">{p.savings}</Badge>}
+                    </div>
+                    <div className="text-sm muted">créditos</div>
+                    <div style={{ fontSize: 24, fontWeight: 700 }}>{p.priceFormatted}</div>
+                    <Button
+                      variant="ghost" size="sm" block
+                      onClick={() => handleBuyTokens(p.key)}
+                      loading={busy === p.key}
+                      disabled={busy !== null}
+                    >
+                      Comprar
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </CardBody>
+          </Card>
+        </>
+      ) : (
+        /* ── Sin suscripción: el plan ─────────────────────────────────── */
+        <Card className="stack" style={{ maxWidth: 420, margin: "0 auto" }}>
+          <div>
+            <div className="strong" style={{ fontSize: "var(--fs-md)" }}>{PLAN.name}</div>
+            <div>
+              <span style={{ fontSize: 36, fontWeight: 700, letterSpacing: "-0.02em" }}>{PLAN.price}</span>
+              <span className="text-sm muted">{PLAN.period}</span>
+            </div>
+            <div className="text-sm muted tnum">{fmt(PLAN.credits)} créditos incluidos por mes</div>
           </div>
+
+          <ul className="feature-list" style={{ flex: 1 }}>
+            {PLAN.features.map((f) => (
+              <li key={f}><Icon name="check" size={12} strokeWidth={2.4} />{f}</li>
+            ))}
+          </ul>
+
+          <Button block onClick={handleSubscribe} loading={busy === "plan"} disabled={busy !== null}>
+            {user ? "Contratar" : "Crear cuenta"}
+          </Button>
+
+          <p className="text-xs muted" style={{ textAlign: "center" }}>
+            ¿Se te acaban? Recargás desde acá mismo, desde $10.
+          </p>
         </Card>
       )}
 
-      {/* ── Catálogo ─────────────────────────────────────────────────────── */}
-      {loading ? (
-        <div className="grid-auto" style={{ ["--min" as string]: "300px" }}>
-          {[0, 1, 2].map((i) => <Skeleton key={i} height={280} radius={15} />)}
-        </div>
-      ) : (
-        <div className="grid-auto" style={{ ["--min" as string]: "300px" }}>
-          {AGENT_PLAN_KEYS.map((key) => {
-            const info = agentPlanInfo(key);
-            const meta = agentMeta(key);
-            const comingSoon = !isAgentTypeAvailable(key);
-            const sub = subFor(key);
-            const isCurrent = !!sub && !sub.cancel_at_period_end;
-
-            return (
-              <Card
-                key={key}
-                accent={meta.accent}
-                className="stack"
-                style={{ opacity: comingSoon ? 0.62 : 1 }}
-              >
-                <div className="cluster-between" style={{ alignItems: "flex-start" }}>
-                  <div className="cluster" style={{ gap: "var(--sp-3)", flexWrap: "nowrap", minWidth: 0 }}>
-                    <IconBox name={meta.icon} accent={meta.accent} tint={meta.tint} size="lg" />
-                    <div style={{ minWidth: 0 }}>
-                      <div className="cluster" style={{ gap: "var(--sp-2)" }}>
-                        <span className="strong" style={{ fontSize: "var(--fs-md)" }}>{meta.name}</span>
-                        {comingSoon && <Badge tone="outline" icon="clock">Próximamente</Badge>}
-                        {isCurrent && <Badge tone="success">Activo</Badge>}
-                      </div>
-                      <div className="text-sm muted">{info.description}</div>
-                    </div>
-                  </div>
-                </div>
-
-                {!comingSoon && (
-                  <div>
-                    <span style={{ fontSize: 30, fontWeight: 700, letterSpacing: "-0.02em" }}>
-                      {info.price}
-                    </span>
-                    <span className="text-sm muted">{info.period}</span>
-                    <div className="text-sm muted tnum">
-                      {fmt(info.credits)} créditos incluidos
-                    </div>
-                  </div>
-                )}
-
-                <ul className="feature-list" style={{ flex: 1 }}>
-                  {info.features.map((f: string) => (
-                    <li key={f}>
-                      <Icon name="check" size={12} strokeWidth={2.4} />
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-
-                {comingSoon ? (
-                  <Button variant="ghost" block disabled>Próximamente</Button>
-                ) : isCurrent ? (
-                  <Button variant="ghost" block disabled icon="checkCircle">Ya lo tenés</Button>
-                ) : (
-                  <Button
-                    block
-                    onClick={() => handleChoose(key)}
-                    loading={busy === key}
-                    disabled={busy !== null}
-                  >
-                    Contratar
-                  </Button>
-                )}
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ── Historial de créditos ────────────────────────────────────────── */}
-      {creditHistory.length > 0 && (
+      {/* ── Historial ─────────────────────────────────────────────────── */}
+      {history.length > 0 && (
         <Card flush>
           <CardHeader title="Historial de uso" subtitle="Créditos consumidos por mes." icon="trendingUp" />
           <CardBody>
             <div className="stack">
-              {creditHistory.map((h) => {
-                const pct = h.credits_limit > 0 ? (h.credits_used / h.credits_limit) * 100 : 0;
+              {history.map((h) => {
+                const p = h.credits_limit > 0 ? (h.credits_used / h.credits_limit) * 100 : 0;
                 return (
                   <div key={h.month} className="cluster" style={{ gap: "var(--sp-3)", flexWrap: "nowrap" }}>
                     <span className="text-sm muted" style={{ minWidth: 64 }}>{h.month}</span>
                     <div style={{ flex: 1 }}>
-                      <Progress value={pct} tone={pct >= 90 ? "is-danger" : pct >= 75 ? "is-warn" : ""} small />
+                      <Progress value={p} tone={p >= 90 ? "is-danger" : p >= 75 ? "is-warn" : ""} small />
                     </div>
                     <span className="text-sm muted tnum" style={{ minWidth: 110, textAlign: "right" }}>
                       {fmt(h.credits_used)} / {fmt(h.credits_limit)}

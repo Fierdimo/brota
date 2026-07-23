@@ -1,70 +1,68 @@
 # Pricing
 
-> Precios en **USD**.
+> Precios en **USD**. La fuente de verdad es `PLAN` y `TOKEN_PACKS` en
+> `saas/lib/plans.ts`; esto es el resumen comercial.
 
-## Modelo: self-serve + agentes individuales
+## Modelo: un plan, consumo medido
 
-El usuario se suscribe a un plan mensual desde el panel. Sin instalación ni venta
-manual — el producto se vende solo (ver [7-flujo-automatizado.md](7-flujo-automatizado.md)).
+El usuario se suscribe desde el panel, sin instalación ni venta manual (ver
+[7-flujo-automatizado.md](7-flujo-automatizado.md)). La suscripción da acceso a
+**todo**; lo que se mide es cuánto consume.
 
-## Planes SaaS (LeadGen — captación de clientes)
+| | Precio | Créditos/mes |
+|---|---|---|
+| **Brota** | $199/mes *(provisorio)* | 200.000 |
 
-### Starter — $499/mes
-- 1 agente de captación
-- 1,000 mensajes de outreach/mes
-- Mensajes personalizados con IA
-- Soporte por WhatsApp
+Incluye:
+- Agentes **ilimitados**, de los tres tipos (LeadGen, Soporte, Contenido)
+- Una sola bolsa de créditos compartida por todos
+- Base de conocimiento del negocio, compartida por todos los agentes
 
-### Growth — $1,499/mes (más elegido)
-- 2 agentes (captación + soporte)
-- 5,000 mensajes de outreach/mes
-- Dashboard completo
-- Integración WhatsApp + CRM
+### Recargas de créditos
 
-### Enterprise — $3,999/mes
-- Agentes ilimitados
-- Mensajes ilimitados
-- Integraciones a la medida
-- SLA y soporte prioritario
+Cuando el cupo mensual no alcanza. Son **pago único** y no vencen al cerrar el mes.
 
-## Agentes Individuales (contratación directa)
+| Pack | Precio | Por crédito |
+|------|--------|-------------|
+| 10.000 | $10 | $0.0010 |
+| 50.000 | $40 | $0.0008 *(20% off)* |
+| 100.000 | $70 | $0.0007 *(30% off)* |
 
-Cada agente tiene tiers de capacidad según la necesidad del cliente.
+El pack de 10k define el valor del crédito: **1 crédito = 0,1¢**. De ahí sale
+`CENTS_PER_CREDIT` en `lib/runtime.ts`, que cobra las pruebas del agente a costo.
+Cambiar ese pack desalinea ese cálculo.
 
-### Support Agent — Chatbot 24/7
-| Tier | Precio | Capacidad |
-|------|--------|-----------|
-| Básico | $500/mes | 5,000 chats/mes |
-| Pro | $1,000/mes | 15,000 chats/mes |
-| Enterprise | Custom | Ilimitado |
+### Qué consume créditos
 
-### Content Agent — Redes, blog, SEO
-| Tier | Precio | Capacidad |
-|------|--------|-----------|
-| Básico | $400/mes | 30 posts/mes |
-| Pro | $800/mes | 90 posts/mes |
-| Enterprise | Custom | Ilimitado |
+El acceso no se cobra por tipo de agente; el **consumo** sí varía por actividad
+(`CREDIT_COSTS` en `lib/subscriptions.ts`):
 
-### Research Agent — Investigación de mercado
-| Tier | Precio | Capacidad |
-|------|--------|-----------|
-| Básico | $1,000/entrega | 1 informe completo |
-| Pro | $2,500/3 entregas | 3 informes (ahorro 17%) |
-| Enterprise | Custom | Suscripción mensual |
+| Operación | Créditos |
+|-----------|----------|
+| Respuesta simple del LLM | 100 |
+| Análisis o reporte | 500 |
+| Búsqueda web + LLM | 200 |
+| Envío por WhatsApp | 50 |
+| Envío por Telegram | 10 |
+| Publicación en redes | 25 |
 
-### Invoice & Pay Agent — Facturación y cobros
-| Tier | Precio | Capacidad |
-|------|--------|-----------|
-| Básico | $600/mes | 500 facturas/mes |
-| Pro | $1,200/mes | 2,000 facturas/mes |
-| Enterprise | Custom | Ilimitado |
+Los videos con proveedor externo (avatar, clip generativo) se cotizan aparte
+según duración, y se muestra el estimado antes de confirmar.
 
-### Paquete Nicho — Combos por industria
-| Tier | Precio | Capacidad |
-|------|--------|-----------|
-| Básico | $900/mes | 2 agentes a elección |
-| Pro | $1,800/mes | 4 agentes + dashboard |
-| Enterprise | Custom | Todos los agentes + fullstack |
+## Por qué un solo plan
+
+Hubo dos modelos antes y los dos fallaban igual:
+
+1. **Planes base + addons** (Starter/Growth/Enterprise): el plan traía LeadGen y
+   el resto se compraba suelto. La división no le importaba a nadie más que a la
+   facturación.
+2. **Una suscripción por tipo de agente**: cada una con su propia bolsa. Si te
+   sobraban créditos en Contenido no los podías usar en Soporte, y crear un
+   agente exigía contratar ese tipo.
+
+Los dos partían la misma bolsa en compartimentos que el cliente no pedía. Un plan
+único con consumo medido cobra por lo que se usa sin obligar a adivinar de
+antemano qué agente se va a necesitar.
 
 ## Builds a la medida (empresas grandes)
 
@@ -74,10 +72,10 @@ Cada agente tiene tiers de capacidad según la necesidad del cliente.
 
 ## Estrategia de Precios
 
-### Upgrades Naturales
-- Starter → Growth cuando necesitan más capacidad de outreach
-- Growth → Enterprise cuando escalan
-- Agentes Básico → Pro cuando crece el volumen
+### Cómo crece la cuenta
+El upgrade natural ya no es cambiar de plan: es **recargar créditos**. Un cliente
+que usa más agentes consume más y recarga más seguido, sin tener que renegociar
+nada ni migrar de tier.
 
 ### Descuentos Estratégicos
 - Pago anual: 2 meses gratis (16.6% off)
@@ -86,6 +84,7 @@ Cada agente tiene tiers de capacidad según la necesidad del cliente.
 
 ## Lo Que NO Hacer
 
-- No compitas por precio más bajo
-- No cobres menos de $499/mes (clientes que pagan poco, exigen mucho)
-- No prometer cantidades fijas de leads/resultados — vender capacidad de trabajo
+- No competir por precio más bajo
+- No prometer cantidades fijas de leads/resultados — se vende capacidad de trabajo
+- No agregar planes por tipo de agente: ya se probó dos veces y el problema
+  siempre fue el mismo

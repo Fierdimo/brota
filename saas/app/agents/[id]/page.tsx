@@ -9,7 +9,7 @@ import {
 import { agentMeta, usageTone, agentCan } from "@/lib/agent-meta";
 import type { Agent, UsageStats, CreditBalance } from "./types";
 
-import { SupportConfig, ContentConfig, ResearchConfig, InvoiceConfig, LeadGenConfig } from "./sections/ConfigForms";
+import { SupportConfig, ContentConfig, LeadGenConfig } from "./sections/ConfigForms";
 import { PromptTab } from "./sections/PromptTab";
 import { DocumentsTab } from "./sections/DocumentsTab";
 import { TicketsTab } from "./sections/TicketsTab";
@@ -52,6 +52,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   const [agent, setAgent] = useState<Agent | null>(null);
   const [config, setConfig] = useState<Record<string, unknown>>({});
   const [name, setName] = useState("");
+  const [brief, setBrief] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -72,6 +73,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
       setAgent(data.agent);
       setConfig(data.agent.config || {});
       setName(data.agent.name);
+      setBrief(data.agent.brief || "");
 
       const statsRes = await fetch(`/api/agents/${id}/run`);
       if (statsRes.ok) {
@@ -94,13 +96,13 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
       const res = await fetch(`/api/agents/${id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, config }),
+        body: JSON.stringify({ name, brief, config }),
       });
       if (res.ok) {
         setMessage("Guardado correctamente");
         // Sincronizar el agente local: de lo contrario `configDirty` sigue en
         // true y el aviso de "cambios sin guardar" queda pegado tras guardar.
-        setAgent((prev) => (prev ? { ...prev, name, config } : prev));
+        setAgent((prev) => (prev ? { ...prev, name, brief, config } : prev));
       } else {
         const data = await res.json();
         setMessage(data.error || "Error al guardar");
@@ -174,7 +176,9 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
 
   // Hay ediciones en pantalla que todavía no se guardaron: el agente va a
   // generar con lo viejo hasta que se apriete Guardar.
-  const configDirty = JSON.stringify(agent.config ?? {}) !== JSON.stringify(config);
+  const configDirty =
+    JSON.stringify(agent.config ?? {}) !== JSON.stringify(config) ||
+    (agent.brief ?? "") !== brief;
 
   const creditPct = creditBalance?.percentage ?? 0;
 
@@ -298,6 +302,33 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
         <div>
           {section === "behavior" && (
             <div className="stack-lg">
+              {/* El brief va PRIMERO: es lo que distingue a esta campaña de otra
+                  del mismo tipo. El perfil del negocio y sus documentos los
+                  comparten todos los agentes; esto es lo único propio. */}
+              <Card flush>
+                <CardHeader
+                  title="Encargo de esta campaña"
+                  subtitle="Lo propio de este agente, que no vale para los demás."
+                  icon="sparkles"
+                />
+                <CardBody>
+                  <textarea
+                    id="agent-brief"
+                    value={brief}
+                    onChange={(e) => setBrief(e.target.value)}
+                    rows={4}
+                    style={{ resize: "vertical", width: "100%" }}
+                    placeholder="ej: Promoción 2x1 en cafés, vigente hasta el 30. El gancho es el precio; apuntamos a oficinas del norte."
+                  />
+                  <p className="text-xs muted" style={{ marginTop: 6 }}>
+                    Se inyecta al final del prompt, después del conocimiento del negocio,
+                    así que manda sobre lo general cuando hay conflicto.{" "}
+                    <Link href="/negocio">Los datos del negocio</Link> se configuran aparte
+                    y los comparten todos tus agentes.
+                  </p>
+                </CardBody>
+              </Card>
+
               <Card flush>
                 <CardHeader
                   title="Configuración"
@@ -305,11 +336,9 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                   icon="settings"
                 />
                 <CardBody>
-                  {agent.type === "leadgen" && <LeadGenConfig agentId={id} />}
+                  {agent.type === "leadgen" && <LeadGenConfig agentId={id} config={config} onChange={setConfig} />}
                   {agent.type === "support" && <SupportConfig config={config} onChange={setConfig} />}
                   {agent.type === "content" && <ContentConfig config={config} onChange={setConfig} />}
-                  {agent.type === "research" && <ResearchConfig config={config} onChange={setConfig} />}
-                  {agent.type === "invoice" && <InvoiceConfig config={config} onChange={setConfig} />}
                 </CardBody>
               </Card>
 
@@ -424,6 +453,32 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
             </>
           }
         >
+          {/* El brief va primero también acá. En modo flujo la sección
+              "Comportamiento" no se dibuja, así que sin esto un agente de
+              Contenido no tendría dónde editar su encargo. */}
+          <Card flush>
+            <CardHeader
+              title="Encargo de esta campaña"
+              subtitle="Lo propio de este agente, que no vale para los demás."
+              icon="sparkles"
+            />
+            <CardBody>
+              <textarea
+                id="agent-brief"
+                value={brief}
+                onChange={(e) => setBrief(e.target.value)}
+                rows={4}
+                style={{ resize: "vertical", width: "100%" }}
+                placeholder="ej: Solo TikTok. Videos verticales, tono divertido, promo del café de origen."
+              />
+              <p className="text-xs muted" style={{ marginTop: 6 }}>
+                Se inyecta al final del prompt, así que manda sobre lo general.{" "}
+                <Link href="/negocio">Los datos del negocio</Link> los comparten todos
+                tus agentes.
+              </p>
+            </CardBody>
+          </Card>
+
           <Card flush>
             <CardHeader title="Configuración" subtitle="Temas, tono y plataformas." icon="settings" />
             <CardBody><ContentConfig config={config} onChange={setConfig} /></CardBody>
