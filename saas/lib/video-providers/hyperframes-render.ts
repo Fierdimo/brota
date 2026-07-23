@@ -57,7 +57,12 @@ export const AUDIO_ASSET_REF = `./${AUDIO_FILE}`;
  */
 export async function renderCompositionToVideo(
   html: string,
-  opts: { audioMood?: AudioMood | null } = {}
+  opts: {
+    audioMood?: AudioMood | null;
+    /** Avance del render 0-100. HyperFrames lo reporta frame a frame; el caller decide
+     *  cada cuánto persistirlo (ver el throttle en pollVideoGenerations). */
+    onProgress?: (percent: number, stage: string) => void;
+  } = {}
 ): Promise<Buffer> {
   ensureFfmpegBinaries();
   // Import perezoso: @hyperframes/producer arrastra puppeteer y es pesado — no queremos
@@ -76,7 +81,10 @@ export async function renderCompositionToVideo(
     }
 
     const job = createRenderJob({ fps: 30, quality: "high", format: "mp4" });
-    await executeRenderJob(job, dir, outPath);
+    // job.progress ya viene en escala 0-100 (ver boundedProgress en el orquestador), NO 0-1.
+    await executeRenderJob(job, dir, outPath, opts.onProgress
+      ? (j) => opts.onProgress!(Math.max(0, Math.min(100, Math.round(j.progress ?? 0))), j.status)
+      : undefined);
     return await readFile(outPath);
   } finally {
     await rm(dir, { recursive: true, force: true });

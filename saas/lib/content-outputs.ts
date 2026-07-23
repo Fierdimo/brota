@@ -52,6 +52,7 @@ export type ContentOutput = {
   video_url: string | null;
   image_url: string | null;
   audio_mood: AudioMood | null;
+  render_progress: number | null;
   video_duration_s: number | null;
   video_credits_cost: number | null;
   video_error: string | null;
@@ -393,11 +394,26 @@ export async function pollVideoGenerations(): Promise<void> {
           continue;
         }
 
-        const buffer = await renderCompositionToVideo(row.composition_html, { audioMood: row.audio_mood });
+        // Progreso persistido con throttle: HyperFrames dispara el callback por frame
+        // (cientos de veces); escribir en cada uno martillaría Postgres. Solo se guarda
+        // cuando el porcentaje avanzó >= 3 puntos. La UI hace polling cada 5s y lo lee.
+        let lastWrittenProgress = -10;
+        const buffer = await renderCompositionToVideo(row.composition_html, {
+          audioMood: row.audio_mood,
+          onProgress: (percent) => {
+            if (percent < lastWrittenProgress + 3) return;
+            lastWrittenProgress = percent;
+            void getAdmin()
+              .from("content_outputs")
+              .update({ render_progress: percent, updated_at: new Date().toISOString() })
+              .eq("id", row.id)
+              .then(undefined, () => {}); // fire-and-forget: un fallo de progreso no debe cortar el render
+          },
+        });
         const storedUrl = await uploadVideoBuffer(buffer, row.user_id, row.id);
         await getAdmin()
           .from("content_outputs")
-          .update({ status: "draft", video_url: storedUrl, updated_at: new Date().toISOString() })
+          .update({ status: "draft", video_url: storedUrl, render_progress: 100, updated_at: new Date().toISOString() })
           .eq("id", row.id);
         continue;
       }

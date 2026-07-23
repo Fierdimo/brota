@@ -52,6 +52,7 @@ type ContentOutput = {
   video_url: string | null;
   image_url: string | null;
   audio_mood: AudioMood | null;
+  render_progress: number | null;
   video_error: string | null;
   status: ContentOutputStatus;
   created_at: string;
@@ -112,9 +113,36 @@ export function OutputCard({ output, onUpdate, onDelete }: {
       </div>
 
       {output.status === "generating" && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Generando video, puede tardar unos minutos. Esta lista se actualiza sola.
-        </p>
+        <div style={{ marginBottom: 8 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+            <span className="muted" style={{ fontSize: 12 }}>
+              {output.render_progress != null && output.render_progress > 0
+                ? "Generando video…"
+                : "En cola, arrancando el render…"}
+            </span>
+            {output.render_progress != null && output.render_progress > 0 && (
+              <span style={{ fontSize: 12, fontWeight: 600, color: "var(--warn)" }}>{output.render_progress}%</span>
+            )}
+          </div>
+          {/* Barra determinada cuando hay % real; indeterminada (pulso) mientras está en cola. */}
+          <div style={{ height: 6, borderRadius: 3, background: "var(--surface-2)", overflow: "hidden" }}>
+            <div
+              style={{
+                height: "100%",
+                borderRadius: 3,
+                background: "var(--warn)",
+                width: output.render_progress != null && output.render_progress > 0 ? `${output.render_progress}%` : "30%",
+                opacity: output.render_progress != null && output.render_progress > 0 ? 1 : 0.5,
+                transition: "width 0.6s ease",
+                animation: output.render_progress != null && output.render_progress > 0 ? "none" : "hf-pulse 1.2s ease-in-out infinite",
+              }}
+            />
+          </div>
+          <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+            Puede tardar unos minutos. Esta lista se actualiza sola.
+          </p>
+          <style>{`@keyframes hf-pulse { 0%,100% { opacity: 0.3 } 50% { opacity: 0.6 } }`}</style>
+        </div>
       )}
 
       {output.audio_mood && (
