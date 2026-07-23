@@ -1,38 +1,47 @@
 import { describe, it, expect } from "vitest";
 
-describe("catálogo de agentes", () => {
-  it("cada agente tiene precio y cupo de créditos", async () => {
-    const { AGENT_PLANS, AGENT_PLAN_KEYS } = await import("@/lib/plans");
-    for (const key of AGENT_PLAN_KEYS) {
-      const plan = AGENT_PLANS[key];
-      expect(plan.priceCents).toBeGreaterThan(0);
-      expect(plan.credits).toBeGreaterThan(0);
-      expect(plan.features.length).toBeGreaterThan(0);
+describe("plan y packs", () => {
+  it("el plan tiene precio, cupo y features", async () => {
+    const { PLAN } = await import("@/lib/plans");
+    expect(PLAN.priceCents).toBeGreaterThan(0);
+    expect(PLAN.credits).toBeGreaterThan(0);
+    expect(PLAN.features.length).toBeGreaterThan(0);
+  });
+
+  it("isPlan reconoce solo el plan único", async () => {
+    const { isPlan } = await import("@/lib/plans");
+    expect(isPlan("brota")).toBe(true);
+    // Los planes por tipo de agente del modelo viejo ya no existen.
+    expect(isPlan("leadgen")).toBe(false);
+    expect(isPlan("support")).toBe(false);
+    expect(isPlan("starter")).toBe(false);
+  });
+
+  it("creditsFor devuelve el cupo del plan, sea cual sea el argumento", async () => {
+    const { creditsFor, PLAN } = await import("@/lib/plans");
+    expect(creditsFor()).toBe(PLAN.credits);
+    expect(creditsFor("brota")).toBe(PLAN.credits);
+  });
+
+  it("los packs de tokens son coherentes", async () => {
+    const { TOKEN_PACKS } = await import("@/lib/plans");
+    expect(TOKEN_PACKS.length).toBeGreaterThan(0);
+    for (const pack of TOKEN_PACKS) {
+      expect(pack.credits).toBeGreaterThan(0);
+      expect(pack.price).toBeGreaterThan(0);
+    }
+    // Packs más grandes = mejor precio por crédito; si esto se rompe, alguien
+    // tocó un precio y dejó el pack grande más caro por unidad que el chico.
+    const porCredito = TOKEN_PACKS.map((p) => p.price / p.credits);
+    for (let i = 1; i < porCredito.length; i++) {
+      expect(porCredito[i]).toBeLessThanOrEqual(porCredito[i - 1]);
     }
   });
 
-  it("isAgentPlan reconoce los tipos de agente y nada más", async () => {
-    const { isAgentPlan } = await import("@/lib/plans");
-    expect(isAgentPlan("leadgen")).toBe(true);
-    expect(isAgentPlan("support")).toBe(true);
-    expect(isAgentPlan("content")).toBe(true);
-    // Los planes base del modelo viejo ya no existen.
-    expect(isAgentPlan("starter")).toBe(false);
-    expect(isAgentPlan("growth")).toBe(false);
-    expect(isAgentPlan("none")).toBe(false);
-  });
-
-  it("creditsFor coincide con el cupo del catálogo", async () => {
-    const { creditsFor, AGENT_PLANS } = await import("@/lib/plans");
-    expect(creditsFor("leadgen")).toBe(AGENT_PLANS.leadgen.credits);
-    expect(creditsFor("support")).toBe(AGENT_PLANS.support.credits);
-    expect(creditsFor("inexistente")).toBe(0);
-  });
-
-  it("priceIdFor devuelve string o null", async () => {
-    const { priceIdFor } = await import("@/lib/plans");
-    const result = priceIdFor("leadgen");
-    expect(result === null || typeof result === "string").toBe(true);
+  it("productFromPriceId distingue plan de recarga", async () => {
+    const { productFromPriceId } = await import("@/lib/plans");
+    expect(productFromPriceId("")).toBeNull();
+    expect(productFromPriceId("price_inexistente")).toBeNull();
   });
 });
 

@@ -1,35 +1,35 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { getSubscriptions, cancelSubscription } from "@/lib/subscriptions";
+import { getSubscription, cancelSubscription, isEffectivelyActive } from "@/lib/subscriptions";
 import { getStripe } from "@/lib/stripe";
 
-export async function POST(req: Request) {
+/**
+ * Cancela LA suscripción del usuario, efectivo a fin de período.
+ *
+ * Ya no recibe `subscription_id`: hay una sola por usuario, así que salía de la
+ * sesión de todos modos y aceptarla del cliente solo agregaba una validación de
+ * pertenencia que podía olvidarse.
+ */
+export async function POST() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const { subscription_id } = await req.json();
-  if (!subscription_id)
-    return NextResponse.json({ error: "subscription_id requerido" }, { status: 400 });
+  const sub = await getSubscription(user.id);
+  if (!sub) return NextResponse.json({ error: "No tenés una suscripción" }, { status: 404 });
 
-  // Verificar que la subscripción pertenece al usuario
-  const subs = await getSubscriptions(user.id);
-  const sub = subs.find((s) => s.id === subscription_id);
-  if (!sub) return NextResponse.json({ error: "Subscripción no encontrada" }, { status: 404 });
-
-  if (sub.status !== "active") {
-    return NextResponse.json({ error: "La subscripción ya no está activa" }, { status: 400 });
+  if (!isEffectivelyActive(sub)) {
+    return NextResponse.json({ error: "La suscripción ya no está activa" }, { status: 400 });
+  }
+  if (sub.cancel_at_period_end) {
+    return NextResponse.json({ error: "Ya está programada para cancelarse" }, { status: 400 });
   }
 
-  // Cancelar en Stripe (al final del periodo)
   await getStripe().subscriptions.update(sub.stripe_subscription_id, {
     cancel_at_period_end: true,
   });
 
-  // Actualizar en DB
-  await cancelSubscription(user.id, subscription_id);
+  await cancelSubscription(user.id);
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, endsAt: sub.current_period_end });
 }

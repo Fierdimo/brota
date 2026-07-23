@@ -17,7 +17,7 @@ export async function POST(req: Request) {
 
   // Mismo cobro que /api/extract: este endpoint también manda leads al LLM, y
   // sin esto quedaba una vía sin facturar para el mismo trabajo.
-  const balance = await getCreditBalance(user.id, "leadgen");
+  const balance = await getCreditBalance(user.id);
   if (balance.limit > 0 && balance.remaining < CREDIT_COSTS.llm_simple) {
     return NextResponse.json(
       { error: "credits", reason: "Sin créditos suficientes para analizar leads.", balance },
@@ -131,7 +131,7 @@ export async function POST(req: Request) {
     perLead <= 2000 ? CREDIT_COSTS.llm_simple : CREDIT_COSTS.llm_complex
   );
   const deduction = analyzed.length > 0
-    ? await deductCredits(user.id, creditsUsed, "leadgen")
+    ? await deductCredits(user.id, creditsUsed, { operation: "search_web" })
     : { remaining: balance.remaining };
 
   const updatedAccount = await getAccount(user.id);

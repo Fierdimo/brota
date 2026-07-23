@@ -6,8 +6,7 @@ import { updateAccount } from "@/lib/account";
 import { productFromPriceId } from "@/lib/plans";
 import {
   upsertSubscription,
-  getSubscriptions,
-  deriveAccountFromSubscriptions,
+  recalculateAccount,
   isEffectivelyActive,
   resetSubscriptionCredits,
 } from "@/lib/subscriptions";
@@ -145,25 +144,18 @@ export async function POST(req: Request) {
           .eq("stripe_subscription_id", sub.id)
           .maybeSingle();
 
-        await upsertSubscription(
+        await upsertSubscription({
           userId,
-          sub.id,
-          priceId,
-          product.type,
-          product.plan,
-          mappedStatus,
-          periodStart,
-          periodEnd,
-          sub.cancel_at_period_end ?? false,
-          existingSub?.credits_used
-        );
-
-        const subs = await getSubscriptions(userId);
-        const derived = deriveAccountFromSubscriptions(subs);
-        await updateAccount(userId, {
-          status: derived.status as "inactive" | "active" | "canceled" | "past_due",
-          agents_limit: derived.agentsLimit,
+          stripeSubscriptionId: sub.id,
+          stripePriceId: priceId,
+          status: mappedStatus,
+          currentPeriodStart: periodStart,
+          currentPeriodEnd: periodEnd,
+          cancelAtPeriodEnd: sub.cancel_at_period_end ?? false,
+          existingCreditsUsed: existingSub?.credits_used,
         });
+
+        await recalculateAccount(userId);
 
         // ── Desactivar / reactivar agentes según cambio de estado ──
         const wasActive = previousStatus === "active" || previousStatus === "trialing";
@@ -173,12 +165,12 @@ export async function POST(req: Request) {
 
         // Transición de activo → no activo: desactivar agentes
         if (wasEffective && !isEffective) {
-          await deactivateAgentsForSubscription(userId, product.plan);
+          await deactivateAgentsForSubscription(userId);
         }
 
         // Transición de no activo → activo: reactivar agentes
         if (!wasEffective && isEffective) {
-          await reactivateAgentsForSubscription(userId, product.plan);
+          await reactivateAgentsForSubscription(userId);
         }
 
         break;
@@ -201,31 +193,20 @@ export async function POST(req: Request) {
         if (!userId) break;
 
         const priceId = sub.items.data[0]?.price.id || "";
-        const product = priceId ? productFromPriceId(priceId) : null;
 
-        await upsertSubscription(
+        await upsertSubscription({
           userId,
-          sub.id,
-          priceId,
-          product?.type || "addon",
-          product?.plan || "none",
-          "canceled",
-          null,
-          null,
-          false
-        );
-
-        const subs = await getSubscriptions(userId);
-        const derived = deriveAccountFromSubscriptions(subs);
-        await updateAccount(userId, {
-          status: derived.status as "inactive" | "active" | "canceled" | "past_due",
-          agents_limit: derived.agentsLimit,
+          stripeSubscriptionId: sub.id,
+          stripePriceId: priceId,
+          status: "canceled",
+          currentPeriodStart: null,
+          currentPeriodEnd: null,
         });
 
-        // Desactivar agentes de la suscripción eliminada
-        if (product) {
-          await deactivateAgentsForSubscription(userId, product.plan);
-        }
+        await recalculateAccount(userId);
+
+        // Sin suscripción no hay agentes corriendo: se apagan todos.
+        await deactivateAgentsForSubscription(userId);
 
         break;
       }
@@ -254,25 +235,18 @@ export async function POST(req: Request) {
 
         // Marcar como past_due si no lo está ya
         if (existingSub.status !== "past_due") {
-          await upsertSubscription(
+          await upsertSubscription({
             userId,
-            subId,
-            existingSub.stripe_price_id,
-            existingSub.type,
-            existingSub.plan,
-            "past_due",
-            existingSub.current_period_start,
-            existingSub.current_period_end,
-            existingSub.cancel_at_period_end
-          );
+            stripeSubscriptionId: subId,
+            stripePriceId: existingSub.stripe_price_id,
+            status: "past_due",
+            currentPeriodStart: existingSub.current_period_start,
+            currentPeriodEnd: existingSub.current_period_end,
+            cancelAtPeriodEnd: existingSub.cancel_at_period_end,
+            existingCreditsUsed: existingSub.credits_used,
+          });
 
-          // Recalcular cuenta
-        const subs = await getSubscriptions(userId);
-        const derived = deriveAccountFromSubscriptions(subs);
-        await updateAccount(userId, {
-          status: derived.status as "inactive" | "active" | "canceled" | "past_due",
-          agents_limit: derived.agentsLimit,
-        });
+          await recalculateAccount(userId);
         }
         break;
       }

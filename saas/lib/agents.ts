@@ -199,39 +199,26 @@ export async function incrementAgentUsage(agentId: string): Promise<void> {
     .eq("id", agentId);
 }
 
-// ── Desactivación / reactivación por suscripción ────────────────
-
-// Mapeo plan de suscripción → tipo de agente. Cada tipo es su propia
-// suscripción (ver lib/plans.ts), así que hoy es 1:1 — queda como mapa, no
-// como identidad directa, porque `plan` es un string suelto (viene de Stripe)
-// y esto es lo que valida que sea un AgentType real.
-const SUBSCRIPTION_PLAN_TO_AGENT_TYPE: Record<string, AgentType> = {
-  leadgen: "leadgen",
-  support: "support",
-  content: "content",
-  research: "research",
-  invoice: "invoice",
-};
-
-// Desactivar los agentes de un tipo cuando su suscripción se cancela
-// (efectivamente). Solo desactiva agentes que estén active.
-export async function deactivateAgentsForSubscription(
-  userId: string,
-  subPlan: string
-): Promise<number> {
-  const agentType = SUBSCRIPTION_PLAN_TO_AGENT_TYPE[subPlan];
-  if (!agentType) return 0;
-
-  // Solo desactivar agentes activos de ese tipo
+/**
+ * Desactiva TODOS los agentes del usuario cuando su suscripción deja de estar
+ * al día.
+ *
+ * Antes esto iba por tipo, porque cada tipo tenía su propia suscripción: se caía
+ * la de Contenido y solo se apagaban los agentes de contenido. Con una única
+ * suscripción para toda la cuenta, o está al día o no lo está, y no hay
+ * subconjunto que salvar.
+ *
+ * Solo toca los que están `active`: los `paused` los pausó el dueño a mano y
+ * reactivarlos después sería pisarle una decisión suya.
+ */
+export async function deactivateAgentsForSubscription(userId: string): Promise<number> {
   const { data } = await getAdmin()
     .from("agents")
     .select("id")
     .eq("user_id", userId)
-    .eq("status", "active")
-    .eq("type", agentType);
+    .eq("status", "active");
 
   if (!data || data.length === 0) return 0;
-
   const ids = data.map((a) => a.id);
 
   await getAdmin()
@@ -239,28 +226,19 @@ export async function deactivateAgentsForSubscription(
     .update({ status: "inactive", updated_at: new Date().toISOString() })
     .in("id", ids);
 
-  console.log(`[agents] Deactivated ${ids.length} agents for user=${userId} plan=${subPlan}`);
+  console.log(`[agents] Desactivados ${ids.length} agentes de user=${userId}`);
   return ids.length;
 }
 
-// Reactivar los agentes de un tipo cuando su suscripción se activa (renueva o
-// se crea nueva). Reactiva solo los que estaban inactive (no los pausados).
-export async function reactivateAgentsForSubscription(
-  userId: string,
-  subPlan: string
-): Promise<number> {
-  const agentType = SUBSCRIPTION_PLAN_TO_AGENT_TYPE[subPlan];
-  if (!agentType) return 0;
-
+/** Reactiva los que quedaron `inactive`. No toca los `paused` (ver arriba). */
+export async function reactivateAgentsForSubscription(userId: string): Promise<number> {
   const { data } = await getAdmin()
     .from("agents")
     .select("id")
     .eq("user_id", userId)
-    .eq("status", "inactive")
-    .eq("type", agentType);
+    .eq("status", "inactive");
 
   if (!data || data.length === 0) return 0;
-
   const ids = data.map((a) => a.id);
 
   await getAdmin()
@@ -268,6 +246,6 @@ export async function reactivateAgentsForSubscription(
     .update({ status: "active", updated_at: new Date().toISOString() })
     .in("id", ids);
 
-  console.log(`[agents] Reactivated ${ids.length} agents for user=${userId} plan=${subPlan}`);
+  console.log(`[agents] Reactivados ${ids.length} agentes de user=${userId}`);
   return ids.length;
 }

@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   // llevaba su propia contabilidad en `accounts.usage_count`, que el dashboard no
   // muestra: extraías leads, gastabas LLM de verdad, y la barra de créditos de
   // LeadGen seguía en cero.
-  const balance = await getCreditBalance(user.id, "leadgen");
+  const balance = await getCreditBalance(user.id);
   if (balance.limit > 0 && balance.remaining < CREDIT_COSTS.llm_simple) {
     return NextResponse.json(
       {
@@ -232,7 +232,7 @@ export async function POST(req: Request) {
     perLead <= 2000 ? CREDIT_COSTS.llm_simple : CREDIT_COSTS.llm_complex
   );
   const deduction = analyzed.length > 0
-    ? await deductCredits(user.id, creditsUsed, "leadgen")
+    ? await deductCredits(user.id, creditsUsed, { operation: "search_web" })
     : { remaining: balance.remaining };
 
   const account = await getAccount(user.id);

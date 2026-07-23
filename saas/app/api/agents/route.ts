@@ -9,7 +9,7 @@ import {
 import { getAccount } from "@/lib/account";
 import { getUncustomizedAgentIds } from "@/lib/prompts";
 import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
-import { checkAddonAccess } from "@/lib/subscriptions";
+import { hasActiveSubscription } from "@/lib/subscriptions";
 
 export async function GET() {
   const supabase = await createClient();
@@ -65,17 +65,13 @@ export async function POST(req: Request) {
     );
   }
 
-  // ── Verificar acceso al tipo de agente ─────────────────────────
-  // Cada agente es su propia suscripción: no hay plan base que desbloquee unos
-  // y addons que desbloqueen otros.
-  const access = await checkAddonAccess(user.id, type);
-  if (!access.hasAccess) {
+  // ── Único gate: la suscripción ─────────────────────────────────
+  // Ya no se verifica acceso POR TIPO. La suscripción es una sola y habilita
+  // los tres tipos; antes había que contratar "Contenido" para crear un agente
+  // de contenido, y eso desapareció junto con las suscripciones por tipo.
+  if (!(await hasActiveSubscription(user.id))) {
     return NextResponse.json(
-      {
-        error: `Necesitás contratar el agente ${agentMeta(type).name} para crearlo.`,
-        required: "subscription",
-        agent: type,
-      },
+      { error: "Necesitás una suscripción activa para crear agentes.", required: "subscription" },
       { status: 403 }
     );
   }

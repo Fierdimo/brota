@@ -214,7 +214,7 @@ export async function runAgent(
 
   // 0. Verificar saldo. Las pruebas también consumen, pero a costo (ver testCreditsForCost).
   const estimatedCost = isTest ? TEST_CREDIT_ESTIMATE : CREDIT_COSTS.llm_simple;
-  const balance = await getCreditBalance(userId, type);
+  const balance = await getCreditBalance(userId);
   if (balance.remaining < estimatedCost) {
     throw new Error(
       isTest
@@ -531,7 +531,7 @@ export async function runAgent(
         : CREDIT_COSTS.llm_complex;
 
     // 8. Deducir créditos (también en prueba)
-    const deduction = await deductCredits(userId, creditsUsed, type);
+    const deduction = await deductCredits(userId, creditsUsed, { agentId });
     const creditsRemaining = deduction.remaining;
 
     // 9. Actualizar job con resultados

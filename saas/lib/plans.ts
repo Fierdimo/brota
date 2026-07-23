@@ -1,95 +1,52 @@
 /**
  * Catálogo de productos.
  *
- * Un producto = un agente. Antes había dos clases: "planes base"
- * (Starter/Growth/Enterprise, que desbloqueaban LeadGen) y "addons" (un agente
- * cada uno). Esa división dejó de tener sentido cuando todos los agentes
- * pasaron a cobrarse igual, por consumo de créditos: lo único que los
- * diferenciaba era cuánto consumen, no a qué categoría pertenecen.
+ * Hay UN plan. Antes había una suscripción por tipo de agente, cada una con su
+ * propio cupo de créditos, y antes de eso planes base + addons. Las dos formas
+ * partían la misma bolsa en compartimentos que el usuario no pedía: si tenías
+ * LeadGen y Contenido y te sobraban créditos en uno, no podías usarlos en el
+ * otro.
  *
- * Ahora hay una sola forma: una suscripción por tipo de agente, con su cupo
- * mensual de créditos, más recargas de tokens cuando el cupo no alcanza.
- *
- * `type` en la tabla `subscriptions` queda siempre en "addon" por compatibilidad
- * con las filas y funciones existentes; ya no distingue nada.
+ * Ahora hay una sola suscripción y un solo pool. Los agentes son ilimitados y
+ * de cualquier tipo; lo único que limita es el consumo. Lo que se diferencia
+ * por actividad es el COSTO (ver CREDIT_COSTS en lib/subscriptions.ts), no el
+ * permiso.
  */
 
-import { AGENT_TYPES, AGENT_META, type AgentType } from "@/lib/agent-meta";
-
-export type AgentPlanKey = AgentType;
 export type TokenPackKey = "tokens_10k" | "tokens_50k" | "tokens_100k";
 
-/** Se conserva por las filas ya escritas; hoy todas las suscripciones son "addon". */
-export type ProductType = "base" | "addon";
-
 /**
- * Precio y cupo de cada agente. El cupo se expresa en créditos, que es lo que
- * el runtime descuenta: ~100 por operación simple del LLM.
+ * El plan.
  *
- * LeadGen hereda precio y cupo del viejo plan Starter — con el cobro por
- * análisis son ~1.000 leads al mes, que es lo que ese plan ya prometía.
+ * ⚠️ Precio y cupo son PROVISORIOS — están para que el producto exista y el
+ * flujo de checkout funcione. Cuando se definan los definitivos se cambian acá
+ * y en el price ID de Stripe (STRIPE_PRICE_BROTA); no hay nada más que tocar.
  */
-export const AGENT_PLANS: Record<
-  AgentPlanKey,
-  { price: string; period: string; priceCents: number; credits: number; features: string[] }
-> = {
-  leadgen: {
-    price: "$499",
-    period: "/mes",
-    priceCents: 49900,
-    credits: 100_000,
-    features: ["~1.000 leads analizados/mes", "Fit score y pain points con IA", "Pipeline de ventas", "Entrega por WhatsApp, Telegram o webhook"],
-  },
-  support: {
-    price: "$500",
-    period: "/mes",
-    priceCents: 50000,
-    credits: 200_000,
-    features: ["Atención por WhatsApp y web", "Tickets con escalación a humano", "Agendado en Google Calendar", "Base de conocimiento propia"],
-  },
-  content: {
-    price: "$400",
-    period: "/mes",
-    priceCents: 40000,
-    credits: 50_000,
-    features: ["Libretos generados con IA", "Adaptación por plataforma", "Video con avatar o generativo", "Calendario de contenido"],
-  },
-  research: {
-    price: "$1,000",
-    period: "/mes",
-    priceCents: 100000,
-    credits: 30_000,
-    features: ["Análisis de competencia", "Reportes de mercado", "Oportunidades de negocio"],
-  },
-  invoice: {
-    price: "$600",
-    period: "/mes",
-    priceCents: 60000,
-    credits: 100_000,
-    features: ["Generación de facturas", "Recordatorios de pago", "Conciliación bancaria"],
-  },
-};
+export const PLAN = {
+  key: "brota",
+  name: "Brota",
+  price: "$199",
+  period: "/mes",
+  priceCents: 19900,
+  credits: 200_000,
+  features: [
+    "Agentes ilimitados",
+    "LeadGen, Soporte y Contenido, todos incluidos",
+    "Una sola bolsa de créditos para todo",
+    "Base de conocimiento compartida por tus agentes",
+    "Recargas de tokens cuando se te acaba",
+  ],
+} as const;
 
-/** Info de display, derivada de AGENT_META para no duplicar nombre ni descripción. */
-export function agentPlanInfo(key: AgentPlanKey) {
-  const meta = AGENT_META[key];
-  const plan = AGENT_PLANS[key];
-  return {
-    name: meta.name,
-    description: meta.description,
-    available: meta.available,
-    ...plan,
-  };
+export type PlanKey = typeof PLAN.key;
+
+export function isPlan(x: unknown): x is PlanKey {
+  return x === PLAN.key;
 }
 
-export const AGENT_PLAN_KEYS = AGENT_TYPES;
-
-export function isAgentPlan(x: unknown): x is AgentPlanKey {
-  return typeof x === "string" && (AGENT_TYPES as string[]).includes(x);
-}
-
-export function creditsFor(plan: string): number {
-  return AGENT_PLANS[plan as AgentPlanKey]?.credits ?? 0;
+/** Cupo mensual del plan. `plan` se acepta por compatibilidad con las filas. */
+export function creditsFor(_plan?: string): number {
+  return PLAN.credits;
 }
 
 // ── Token Packs (recarga de créditos) ────────────────────────
@@ -148,25 +105,23 @@ export function tokenPackPriceId(pack: TokenPackKey): string | null {
   return map[pack] ?? null;
 }
 
-function priceEnv(plan: AgentPlanKey): string | undefined {
-  const map: Record<AgentPlanKey, string | undefined> = {
-    leadgen: process.env.STRIPE_PRICE_LEADGEN,
-    support: process.env.STRIPE_PRICE_SUPPORT,
-    content: process.env.STRIPE_PRICE_CONTENT,
-    research: process.env.STRIPE_PRICE_RESEARCH,
-    invoice: process.env.STRIPE_PRICE_INVOICE,
-  };
-  return map[plan];
+export function planPriceId(): string | null {
+  return process.env.STRIPE_PRICE_BROTA ?? null;
 }
 
-export function priceIdFor(plan: AgentPlanKey): string | null {
-  return priceEnv(plan) ?? null;
-}
-
-/** Price ID de Stripe → qué agente es. */
-export function productFromPriceId(priceId: string): { type: ProductType; plan: AgentPlanKey } | null {
-  for (const key of AGENT_TYPES) {
-    if (priceId && priceId === priceEnv(key)) return { type: "addon", plan: key };
+/**
+ * Price ID de Stripe → qué se compró.
+ *
+ * Ya no mapea precio → tipo de agente: con un plan único solo hay que
+ * distinguir la suscripción de una recarga de tokens.
+ */
+export function productFromPriceId(
+  priceId: string
+): { kind: "plan" } | { kind: "tokens"; pack: TokenPackKey } | null {
+  if (!priceId) return null;
+  if (priceId === planPriceId()) return { kind: "plan" };
+  for (const pack of TOKEN_PACKS) {
+    if (priceId === tokenPackPriceId(pack.key)) return { kind: "tokens", pack: pack.key };
   }
   return null;
 }
