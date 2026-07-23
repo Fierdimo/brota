@@ -52,6 +52,16 @@ export const DEFAULT_COMPOSITION_DURATION_S = 15;
 const MIN_DURATION_S = 8;
 const MAX_DURATION_S = 25;
 
+// Cola de video (segundos de solo fondo DESPUÉS del último slide): le da lugar al fade-out
+// final para salir completo y a que el cierre respire, en vez de cortar justo cuando el
+// último texto termina de desaparecer. El video total dura contentDuration + VIDEO_TAIL_S.
+export const VIDEO_TAIL_S = 1.3;
+
+/** Duración total del MP4 = duración del contenido (slides) + la cola final. */
+export function videoTotalDuration(contentDurationSeconds: number): number {
+  return contentDurationSeconds + VIDEO_TAIL_S;
+}
+
 export function clampDuration(seconds: number | null | undefined): number {
   if (!seconds || !Number.isFinite(seconds)) return DEFAULT_COMPOSITION_DURATION_S;
   return Math.max(MIN_DURATION_S, Math.min(MAX_DURATION_S, Math.round(seconds)));
@@ -212,6 +222,9 @@ export function buildVideoComposition(opts: {
   photoFile?: string | null;
 }): string {
   const durationSeconds = opts.durationSeconds ?? DEFAULT_COMPOSITION_DURATION_S;
+  // Los slides ocupan [0, durationSeconds]; el fondo (y por ende el video) se extiende a
+  // `total` para dejar la cola final después de que el último slide se desvanece.
+  const total = videoTotalDuration(durationSeconds);
   const photoFile = opts.photoFile ?? null;
   const t = THEMES[stableIndex(opts.themeSeed, THEMES.length)];
   const { width: W, height: H } = VIDEO_DIMENSIONS;
@@ -274,8 +287,8 @@ export function buildVideoComposition(opts: {
   </div>
   <script>
     var tl = gsap.timeline({paused:true});
-    gsap.to("#hf-bg",{scale:1.15,duration:${durationSeconds},ease:"none"},0);
-    ${photoFile ? "" : `gsap.to("#hf-glow",{x:-120,y:160,duration:${durationSeconds},ease:"sine.inOut",yoyo:true,repeat:1},0);`}
+    gsap.to("#hf-bg",{scale:1.18,duration:${total},ease:"none"},0);
+    ${photoFile ? "" : `gsap.to("#hf-glow",{x:-120,y:160,duration:${total},ease:"sine.inOut",yoyo:true,repeat:1},0);`}
     ${tweens}
     window.__timelines = window.__timelines || {};
     window.__timelines["promo"] = tl;

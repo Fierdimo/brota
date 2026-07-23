@@ -21,6 +21,7 @@ import {
   buildFallbackImageCard,
   slidesFromSpec,
   clampDuration,
+  videoTotalDuration,
   DEFAULT_COMPOSITION_DURATION_S,
   IMAGE_DIMENSIONS,
   PHOTO_ASSET_REF,
@@ -275,7 +276,9 @@ export async function generateCompositionForOutput(row: ContentOutput): Promise<
       durationSeconds: compositionDuration,
       photoFile: photo ? PHOTO_ASSET_REF : null,
     });
-    // Audio con la duración de la parte visual (si no, el video queda estirado al largo del audio).
+    // El video real dura contentDuration + cola final. El audio se inyecta con ESE total
+    // para que cubra la cola (si no, los últimos segundos quedarían en silencio).
+    compositionDuration = videoTotalDuration(compositionDuration);
     compositionHtml = ensureAudioElement(compositionHtml, compositionDuration);
 
     caption = content.caption || draft.cta || null;
