@@ -305,7 +305,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                   icon="settings"
                 />
                 <CardBody>
-                  {agent.type === "leadgen" && <LeadGenConfig agentId={id} />}
+                  {agent.type === "leadgen" && <LeadGenConfig agentId={id} config={config} onChange={setConfig} />}
                   {agent.type === "support" && <SupportConfig config={config} onChange={setConfig} />}
                   {agent.type === "content" && <ContentConfig config={config} onChange={setConfig} />}
                   {agent.type === "research" && <ResearchConfig config={config} onChange={setConfig} />}

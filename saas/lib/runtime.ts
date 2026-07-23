@@ -40,7 +40,6 @@ import {
 } from "@/lib/content-format";
 import { buildOutreachInstructions } from "@/lib/leadgen-outreach";
 import { getLeadByConversationId } from "@/lib/leads";
-import { getAreaAdmin } from "@/lib/area";
 
 // ── Memoria por conversación ──────────────────────────────────
 
@@ -339,13 +338,15 @@ export async function runAgent(
   if (type === "leadgen" && options?.conversationId) {
     const lead = await getLeadByConversationId(options.conversationId);
     if (lead) {
-      const area = await getAreaAdmin(lead.area_id);
+      // El negocio ya está cargado arriba: es el mismo para todos los agentes,
+      // así que no hace falta ir a buscarlo por el lead como cuando cada agente
+      // LeadGen tenía su propia `area` con una copia de estos datos.
       systemPrompt = injectIntoSystemPrompt(systemPrompt, buildOutreachInstructions({
         leadName: lead.nombre,
         painPoints: lead.pain_points ?? [],
         opportunityDetail: lead.opportunity_detail,
-        businessName: area?.business_name || "",
-        businessDescription: area?.description || "",
+        businessName: business?.name || "",
+        businessDescription: business?.description || "",
       }));
     }
   }

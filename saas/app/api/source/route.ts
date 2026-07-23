@@ -4,7 +4,9 @@ import { getAdmin } from "@/lib/admin";
 import { getAccount } from "@/lib/account";
 import { getCreditBalance, deductCredits, CREDIT_COSTS } from "@/lib/subscriptions";
 import { newUsage, totalTokens } from "@/lib/ai/llm";
-import { getAreas } from "@/lib/area";
+import { getAgents } from "@/lib/agents";
+import { getBusiness } from "@/lib/business";
+import { leadgenConfig } from "@/lib/leadgen";
 import { extractLeads } from "@/lib/extract";
 import { analyzeLeads } from "@/lib/ai/analyze";
 import { saveLeads, type LeadInsert } from "@/lib/leads";
@@ -30,9 +32,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Faltan giro y ciudad" }, { status: 400 });
   }
 
-  // Buscar un área configurada del usuario que coincida
-  const areas = await getAreas(user.id);
-  const area = areas.find((a) => a.active) || null;
+  // Los leads se guardan contra un agente LeadGen: es a quién pertenece la
+  // campaña. Si el usuario no tiene ninguno, se analizan igual pero no se
+  // persisten (este endpoint sirve también para probar un giro suelto).
+  const business = await getBusiness(user.id);
+  const agents = await getAgents(user.id);
+  const agent = agents.find((a) => a.type === "leadgen" && a.status === "active")
+    ?? agents.find((a) => a.type === "leadgen")
+    ?? null;
+  const config = agent ? leadgenConfig(agent) : null;
 
   const limit = 15;
 
@@ -53,10 +61,10 @@ export async function POST(req: Request) {
   const analyzed = await analyzeLeads(
     leads,
     {
-      business_type: area?.business_type || giro,
-      business_name: area?.business_name || "",
-      description: area?.description || `Negocios de ${giro} en ${ciudad}`,
-      objective: area?.objective || "captar_clientes",
+      business_type: business?.business_type || giro,
+      business_name: business?.name || "",
+      description: agent?.brief?.trim() || business?.description || `Negocios de ${giro} en ${ciudad}`,
+      objective: config?.objective || "captar_clientes",
     },
     undefined,
     3,
@@ -64,12 +72,12 @@ export async function POST(req: Request) {
   );
 
   // Guardar leads efectivos (fit >= 50 para captura general)
-  const effective = analyzed.filter((l) => l.fit_score >= (area?.fit_threshold || 50));
+  const effective = analyzed.filter((l) => l.fit_score >= (config?.fit_threshold || 50));
 
-  if (effective.length > 0 && area) {
+  if (effective.length > 0 && agent) {
     const inserts: LeadInsert[] = effective.map((l) => ({
       user_id: user.id,
-      area_id: area.id,
+      agent_id: agent.id,
       nombre: l.nombre,
       industria: l.industria || null,
       ciudad: l.ciudad || ciudad,
@@ -108,12 +116,12 @@ export async function POST(req: Request) {
           source: lead.source,
         },
         {
-          webhook_url: area.webhook_url,
-          webhook_active: area.webhook_active,
+          webhook_url: config?.webhook_url ?? null,
+          webhook_active: config?.webhook_active ?? false,
           whatsapp_number: user.phone || undefined,
-          whatsapp_active: area.whatsapp_active,
-          telegram_chat_id: area.telegram_chat_id || undefined,
-          telegram_active: area.telegram_active,
+          whatsapp_active: config?.whatsapp_active ?? false,
+          telegram_chat_id: config?.telegram_chat_id || undefined,
+          telegram_active: config?.telegram_active ?? false,
         },
       );
 

@@ -947,17 +947,37 @@ create policy "admin self" on public.admins for select using (auth.uid() = id);
 -- ============================================================================
 -- 13. GRANTS
 -- ============================================================================
--- service_role hace bypass de RLS, pero igual necesita el privilegio de tabla.
+-- Los privilegios de tabla y RLS son DOS capas distintas, y hacen falta las dos.
+-- RLS decide QUÉ FILAS ve un rol; el GRANT decide si puede tocar la tabla. Sin
+-- el grant, una policy perfecta igual da:
+--
+--   ERROR 42501: permission denied for table leads
+--
+-- Esto muerde en cualquier lectura que pase por el cliente con sesión del
+-- usuario (lib/supabase/server.ts) en vez de service_role.
 
-grant usage on schema public to service_role;
+grant usage on schema public to service_role, authenticated, anon;
+
+-- service_role: backend. Hace bypass de RLS, pero igual necesita el privilegio.
 grant all privileges on all tables    in schema public to service_role;
 grant all privileges on all sequences in schema public to service_role;
 grant all privileges on all functions in schema public to service_role;
 
--- Que las tablas futuras hereden el grant y no haya que acordarse cada vez.
+-- authenticated: el usuario logueado. Se le da acceso amplio a propósito — lo
+-- que lo limita a SUS filas son las policies de la sección 12, no el grant.
+-- Las tablas con RLS activo y sin policy para él (admin_audit_log) le siguen
+-- negando todo, porque RLS sin policy permisiva deniega por defecto.
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant execute on all functions in schema public to authenticated;
+
+-- Que las tablas futuras hereden los grants y no haya que acordarse cada vez.
 alter default privileges in schema public grant all on tables    to service_role;
 alter default privileges in schema public grant all on sequences to service_role;
 alter default privileges in schema public grant all on functions to service_role;
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to authenticated;
+alter default privileges in schema public grant usage, select on sequences to authenticated;
 
 grant execute on function public.deduct_credits(uuid, bigint)  to service_role;
 grant execute on function public.claim_turn_job(text)          to service_role;
