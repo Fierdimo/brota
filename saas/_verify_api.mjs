@@ -1,0 +1,10 @@
+import { createClient } from "@supabase/supabase-js";
+const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+const { data } = await anon.auth.signInWithPassword({ email:"verify-agents-ui@example.com", password:"Verify1234!" });
+const s = data.session;
+const projectRef="lyghmkcceoqommfdkoze";
+const cookie = `sb-${projectRef}-auth-token=base64-` + Buffer.from(JSON.stringify({access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at,expires_in:s.expires_in,token_type:"bearer",user:s.user})).toString("base64");
+const AGENT="45539a34-0d86-4ded-9d81-952ef3b316ae";
+const r = await fetch(`http://localhost:3737/api/agents/${AGENT}/content-drafts`, { headers:{ cookie }});
+console.log("drafts status", r.status);
+console.log(await r.text());
