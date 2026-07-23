@@ -43,10 +43,17 @@ A mano, en el **SQL Editor de Supabase**. No hay CLI en este proyecto.
 
 Como borra todos los usuarios, también te borra a vos como admin. El orden es:
 
-1. *(Opcional pero recomendado)* Vaciá los buckets desde el Dashboard
-   (Storage → bucket → seleccionar todo → Delete). El `delete from
-   storage.objects` del script borra las filas, pero los blobs pueden quedar en
-   el almacenamiento hasta que Supabase los recolecte.
+1. **Vaciá los buckets.** Es obligatorio y no lo hace el SQL: Supabase protege
+   `storage.objects` con un trigger que rechaza el DELETE directo
+   (`Direct deletion from storage tables is not allowed`), porque borrar la fila
+   dejaría el blob huérfano ocupando espacio invisible. Usá una de las dos:
+
+   ```bash
+   cd saas && node --env-file=.env.local scripts/reset-storage.mjs
+   ```
+
+   …o Dashboard → Storage → bucket → seleccionar todo → Delete.
+
 2. Corré el baseline **en las 4 partes de `000_baseline_partes/`**, en orden
    (ver abajo).
 3. Registrate en la app con tu email (signup normal).

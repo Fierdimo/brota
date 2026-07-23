@@ -2,8 +2,8 @@
 -- BASELINE — PARTE 1 DE 4: drops y borrado de datos
 --
 -- Correr las 4 partes EN ORDEN, cada una en su propia pestaña del SQL Editor.
--- El baseline entero son 49 KB y el editor falla con "Load failed" (la petición
--- a api.supabase.com se cae antes de ejecutar nada).
+-- El baseline entero son ~49 KB y el editor falla con "Load failed" (la
+-- petición a api.supabase.com se cae antes de ejecutar nada).
 --
 -- DERIVADO de ../000_baseline.sql, que es la fuente de verdad. Si editás el
 -- baseline, regenerá estas partes — si no, quedan mintiendo.
@@ -100,15 +100,22 @@ drop table if exists public.accounts             cascade;
 
 -- ── Archivos subidos ───────────────────────────────────────────────────────
 -- Los buckets viven en el esquema `storage`, así que los DROP de arriba no los
--- tocan: sin esto quedarían los documentos y videos del modelo viejo colgando
--- de filas que ya no existen.
+-- tocan: sin esto quedan los documentos y videos del modelo viejo colgando de
+-- filas que ya no existen.
 --
--- OJO: esto borra las filas de `storage.objects`, que es lo que hace que los
--- archivos desaparezcan para la app. Los blobs en sí pueden quedar en el
--- almacenamiento subyacente hasta que Supabase los recolecte. Si querés la
--- limpieza real, vaciá los buckets desde el Dashboard (Storage → bucket →
--- seleccionar todo → Delete) ANTES de correr esto.
-delete from storage.objects where bucket_id in ('documents', 'content-videos');
+-- NO se pueden borrar desde acá. Supabase protege las tablas de storage con un
+-- trigger (`storage.protect_delete()`) que rechaza el DELETE directo:
+--
+--   ERROR: Direct deletion from storage tables is not allowed.
+--          Use the Storage API instead.
+--
+-- Y tiene razón: borrar la fila deja el blob huérfano en el almacenamiento,
+-- ocupando espacio que ya nadie puede ver ni liberar.
+--
+-- Vaciá los buckets ANTES de correr esta parte, con cualquiera de las dos:
+--
+--   · Dashboard → Storage → bucket → seleccionar todo → Delete
+--   · desde saas/:  node --env-file=.env.local scripts/reset-storage.mjs
 
 
 -- ── Usuarios ───────────────────────────────────────────────────────────────
