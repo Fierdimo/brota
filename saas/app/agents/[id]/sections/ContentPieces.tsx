@@ -114,30 +114,36 @@ export function OutputCard({ output, onUpdate, onDelete }: {
 
       {output.status === "generating" && (
         <div style={{ marginBottom: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-            <span className="muted" style={{ fontSize: 12 }}>
-              {output.render_progress != null && output.render_progress > 0
-                ? "Generando video…"
-                : "En cola, arrancando el render…"}
-            </span>
-            {output.render_progress != null && output.render_progress > 0 && (
-              <span style={{ fontSize: 12, fontWeight: 600, color: "var(--warn)" }}>{output.render_progress}%</span>
-            )}
-          </div>
-          {/* Barra determinada cuando hay % real; indeterminada (pulso) mientras está en cola. */}
-          <div style={{ height: 6, borderRadius: 3, background: "var(--surface-2)", overflow: "hidden" }}>
-            <div
-              style={{
-                height: "100%",
-                borderRadius: 3,
-                background: "var(--warn)",
-                width: output.render_progress != null && output.render_progress > 0 ? `${output.render_progress}%` : "30%",
-                opacity: output.render_progress != null && output.render_progress > 0 ? 1 : 0.5,
-                transition: "width 0.6s ease",
-                animation: output.render_progress != null && output.render_progress > 0 ? "none" : "hf-pulse 1.2s ease-in-out infinite",
-              }}
-            />
-          </div>
+          {/* Tres estados distintos: null = en cola (esperando al worker), 0 = el worker lo
+              agarró y arrancó, >0 = renderizando con % real. */}
+          {(() => {
+            const p = output.render_progress;
+            const started = p != null;
+            const rendering = p != null && p > 0;
+            return (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    {rendering ? "Renderizando video…" : started ? "Iniciando render…" : "En cola…"}
+                  </span>
+                  {rendering && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--warn)" }}>{p}%</span>}
+                </div>
+                <div style={{ height: 6, borderRadius: 3, background: "var(--surface-2)", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      height: "100%",
+                      borderRadius: 3,
+                      background: "var(--warn)",
+                      width: rendering ? `${p}%` : "30%",
+                      opacity: rendering ? 1 : 0.5,
+                      transition: "width 0.6s ease",
+                      animation: rendering ? "none" : "hf-pulse 1.2s ease-in-out infinite",
+                    }}
+                  />
+                </div>
+              </>
+            );
+          })()}
           <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>
             Puede tardar unos minutos. Esta lista se actualiza sola.
           </p>
@@ -289,8 +295,10 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
   const [pendingAudioMood, setPendingAudioMood] = useState<AudioMood | "auto">("auto");
   // 'generating' = la fila se creó pero el video se sigue renderizando en el worker; se
   // consulta su progreso hasta que pase a done/error. post/imagen resuelven directo a done.
+  // progress: null = en cola (el worker todavía no la agarró), 0 = arrancó el render,
+  // >0 = renderizando con % real.
   const [outputResults, setOutputResults] = useState<
-    Record<number, { status: "pending" | "generating" | "done" | "error"; message?: string; outputId?: string; progress?: number }>
+    Record<number, { status: "pending" | "generating" | "done" | "error"; message?: string; outputId?: string; progress?: number | null }>
   >({});
 
   async function handleGenerateDraft() {
@@ -422,9 +430,10 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
             setOutputResults((prev) => ({ ...prev, [idx]: { status: "error", message: data.error } }));
           } else if (data.output?.status === "generating") {
             // Video: la fila existe pero el render sigue en el worker → seguir el progreso.
+            // progress arranca en null (en cola) hasta que el worker la agarre.
             setOutputResults((prev) => ({
               ...prev,
-              [idx]: { status: "generating", outputId: data.output.id, progress: data.output.render_progress ?? 0 },
+              [idx]: { status: "generating", outputId: data.output.id, progress: data.output.render_progress ?? null },
             }));
           } else {
             setOutputResults((prev) => ({ ...prev, [idx]: { status: "done" } }));
@@ -454,7 +463,7 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
             const row = byId.get(r.outputId);
             if (!row) continue;
             if (row.status === "generating") {
-              next[Number(k)] = { ...r, progress: row.render_progress ?? r.progress ?? 0 };
+              next[Number(k)] = { ...r, progress: row.render_progress ?? r.progress ?? null };
             } else if (row.status === "failed") {
               next[Number(k)] = { status: "error", message: row.video_error || "Falló el render" };
             } else {
@@ -678,7 +687,9 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
           {selections.map((sel, i) => {
             const result = outputResults[i];
             const st = result?.status ?? "pending";
-            const pct = result?.progress ?? 0;
+            const p = result?.progress; // null = en cola, 0 = arrancó, >0 = renderizando
+            const started = p != null;
+            const rendering = p != null && p > 0;
             return (
               <div key={i} style={{ padding: "8px 12px", background: "var(--surface-3)", borderRadius: 6, fontSize: 12 }}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -689,7 +700,7 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
                       : st === "error"
                       ? (result?.message || "Error")
                       : st === "generating"
-                      ? (pct > 0 ? `Renderizando ${pct}%` : "En cola…")
+                      ? (rendering ? `Renderizando ${p}%` : started ? "Iniciando render…" : "En cola…")
                       : "Generando..."}
                   </span>
                 </div>
@@ -700,10 +711,10 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
                         height: "100%",
                         borderRadius: 3,
                         background: "var(--warn)",
-                        width: pct > 0 ? `${pct}%` : "30%",
-                        opacity: pct > 0 ? 1 : 0.5,
+                        width: rendering ? `${p}%` : "30%",
+                        opacity: rendering ? 1 : 0.5,
                         transition: "width 0.6s ease",
-                        animation: pct > 0 ? "none" : "hf-pulse 1.2s ease-in-out infinite",
+                        animation: rendering ? "none" : "hf-pulse 1.2s ease-in-out infinite",
                       }}
                     />
                   </div>

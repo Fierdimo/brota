@@ -447,6 +447,14 @@ export async function pollVideoGenerations(): Promise<void> {
           continue;
         }
 
+        // Marca "iniciando" apenas se agarra la fila (antes del render pesado, que además
+        // tarda unos segundos de setup antes de reportar el primer %). render_progress pasa
+        // de null (en cola) a 0 (arrancó) → la UI muestra que el proceso empezó AHORA.
+        await getAdmin()
+          .from("content_outputs")
+          .update({ render_progress: 0, updated_at: new Date().toISOString() })
+          .eq("id", row.id);
+
         // Progreso persistido con throttle: HyperFrames dispara el callback por frame
         // (cientos de veces); escribir en cada uno martillaría Postgres. Solo se guarda
         // cuando el porcentaje avanzó >= 3 puntos. La UI hace polling cada 5s y lo lee.

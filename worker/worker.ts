@@ -23,7 +23,10 @@ const WORKER_ID = `worker-${process.pid}-${randomUUID().slice(0, 8)}`;
 const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY) || 5;
 const POLL_INTERVAL_MS = 1_500;
 const REAP_INTERVAL_MS = 5 * 60_000;
-const VIDEO_POLL_INTERVAL_MS = 20_000;
+// 6s (no 20s): un render tarda minutos, pero el poll rápido hace que el worker AGARRE la
+// fila pronto y marque "iniciando" (render_progress=0), así la UI muestra que arrancó sin
+// esperar. El guard anti-solape evita que se pisen mientras uno está en curso.
+const VIDEO_POLL_INTERVAL_MS = 6_000;
 const IMAGE_POLL_INTERVAL_MS = 4_000;
 
 let shuttingDown = false;
