@@ -6,6 +6,9 @@
 |---|---------|----------|
 | 000 | `000_baseline.sql` | **Baseline.** Esquema completo del modelo "un negocio, agentes ilimitados, pool único". Dropea el modelo anterior. |
 
+`000_baseline_partes/` no es una migración aparte: es el mismo baseline cortado
+en cuatro para poder pegarlo en el SQL Editor. Ver "Por qué en partes".
+
 ## El baseline
 
 `000_baseline.sql` reemplaza el `schema.sql` y las 36 migraciones que existían
@@ -44,10 +47,39 @@ Como borra todos los usuarios, también te borra a vos como admin. El orden es:
    (Storage → bucket → seleccionar todo → Delete). El `delete from
    storage.objects` del script borra las filas, pero los blobs pueden quedar en
    el almacenamiento hasta que Supabase los recolecte.
-2. Corré `000_baseline.sql` completo en el SQL Editor.
+2. Corré el baseline **en las 4 partes de `000_baseline_partes/`**, en orden
+   (ver abajo).
 3. Registrate en la app con tu email (signup normal).
 4. Volvé al SQL Editor y corré el bootstrap comentado al final del baseline
    (sección 15) con tu email, para volver a ser `superadmin`.
+
+### Por qué en partes
+
+`000_baseline.sql` son ~49 KB y el SQL Editor se cae con
+`Error: Load failed (api.supabase.com)`. Eso no es un error de SQL: es la
+petición del dashboard que muere antes de ejecutar nada (Safari dice
+"Load failed"; Chrome, "Failed to fetch").
+
+`000_baseline_partes/` tiene el mismo contenido cortado en cuatro, de 7 a 16 KB:
+
+| Parte | Contenido |
+|-------|-----------|
+| `parte1.sql` | Drops del modelo anterior + borrado de archivos y usuarios |
+| `parte2.sql` | Tablas: cuenta, negocio, créditos, agentes, conocimiento, integraciones |
+| `parte3.sql` | Tablas: conversaciones, soporte, contenido, leadgen, back-office |
+| `parte4.sql` | Funciones, RLS, grants, storage y bootstrap |
+
+**Van en orden**, cada una en su propia pestaña. La parte 4 crea policies y
+grants sobre las tablas de las partes 2 y 3, así que saltear o desordenar falla.
+Las partes 2 y 3 son solo `create table`: si una revienta a mitad, se reintenta
+volviendo a correr la parte 1 primero.
+
+Si la **parte 1** falla y las demás no, el sospechoso es `delete from
+auth.users` (permisos sobre el esquema `auth`): borrá los usuarios desde
+Authentication → Users y comentá esa línea.
+
+⚠️ `000_baseline.sql` es la **fuente de verdad**. Las partes son un corte
+derivado: si editás el baseline, regeneralas o quedan mintiendo.
 
 ## Convenciones
 
