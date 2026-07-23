@@ -30,19 +30,24 @@ export const IMAGE_DIMENSIONS = { width: 1080, height: 1350 };
 // adentro: meter un documento HTML entero como string escapado en JSON es una fuente
 // interminable de comillas y saltos de línea mal escapados. Los marcadores parsean con un
 // split trivial y toleran que el modelo agregue texto alrededor.
+// El modelo devuelve CONTENIDO estructurado (no HTML): nosotros armamos el HTML con el
+// builder de abajo, que garantiza tipografía grande, alto contraste y paleta consistente.
+// Antes el modelo escribía el HTML y salía con texto diminuto y colores raros (moonshot no
+// tiene buen ojo de diseño); esto elimina ese problema de raíz.
 const M = {
-  html: "===HTML===",
+  slides: "===SLIDES===",
+  headline: "===HEADLINE===",
+  subtext: "===SUBTEXT===",
+  photoQuery: "===PHOTO_QUERY===",
+  duration: "===DURATION===",
   caption: "===CAPTION===",
   hashtags: "===HASHTAGS===",
-  duration: "===DURATION===",
-  photoQuery: "===PHOTO_QUERY===",
 } as const;
+const ALL_MARKERS = Object.values(M);
 
-// Duración del video, en segundos. El audio que inyectamos y la parte visual TIENEN que durar
-// lo mismo: HyperFrames toma la duración del elemento temporizado más largo, así que si el
-// audio dura más que la animación, el video queda con segundos finales sin texto (el bug de
-// "30s de video pero el texto solo 10s"). Por eso el modelo declara su duración y la usamos
-// tanto para el audio como para el registro.
+// Duración del video, en segundos. El audio y la parte visual TIENEN que durar lo mismo:
+// HyperFrames toma la duración del elemento más largo, así que si el audio dura más, el video
+// queda con segundos finales sin texto. El modelo la declara y la usamos para audio + registro.
 export const DEFAULT_COMPOSITION_DURATION_S = 15;
 const MIN_DURATION_S = 8;
 const MAX_DURATION_S = 25;
@@ -51,16 +56,6 @@ export function clampDuration(seconds: number | null | undefined): number {
   if (!seconds || !Number.isFinite(seconds)) return DEFAULT_COMPOSITION_DURATION_S;
   return Math.max(MIN_DURATION_S, Math.min(MAX_DURATION_S, Math.round(seconds)));
 }
-
-export type ParsedComposition = {
-  html: string;
-  caption: string;
-  hashtags: string[];
-  /** Duración declarada por el modelo (===DURATION===), o null si no la puso. */
-  durationSeconds: number | null;
-  /** Keywords para buscar la foto de fondo (===PHOTO_QUERY===), o "" si no las puso. */
-  photoQuery: string;
-};
 
 function sectionBetween(raw: string, start: string, nextMarkers: string[]): string {
   const i = raw.indexOf(start);
@@ -74,64 +69,53 @@ function sectionBetween(raw: string, start: string, nextMarkers: string[]): stri
   return raw.slice(from, end).trim();
 }
 
-/** Nunca tira: si faltan marcadores devuelve strings vacíos y el caller decide el fallback. */
-export function parseCompositionOutput(raw: string): ParsedComposition {
-  const all = [M.html, M.caption, M.hashtags, M.duration, M.photoQuery];
-  const othersOf = (self: string) => all.filter((m) => m !== self);
-
-  let html = sectionBetween(raw, M.html, othersOf(M.html));
-  // Defensa: el modelo a veces envuelve el HTML en ```html … ``` a pesar del contrato.
-  html = html.replace(/^```(?:html)?\s*/i, "").replace(/```\s*$/i, "").trim();
-
-  const caption = sectionBetween(raw, M.caption, othersOf(M.caption));
-  const hashtagsRaw = sectionBetween(raw, M.hashtags, othersOf(M.hashtags));
-  const hashtags = hashtagsRaw
-    .split(/[,\s]+/)
-    .map((h) => h.replace(/^#/, "").trim())
-    .filter(Boolean);
-
-  const durationRaw = sectionBetween(raw, M.duration, othersOf(M.duration));
-  const durationMatch = durationRaw.match(/\d+/);
-  const durationSeconds = durationMatch ? parseInt(durationMatch[0], 10) : null;
-
-  const photoQuery = sectionBetween(raw, M.photoQuery, othersOf(M.photoQuery)).replace(/[\r\n]+/g, " ").trim();
-
-  return { html, caption, hashtags, durationSeconds, photoQuery };
+function parseHashtags(s: string): string[] {
+  return s.split(/[,\s]+/).map((h) => h.replace(/^#/, "").trim()).filter(Boolean);
 }
 
-// ── Validación del contrato ────────────────────────────────────
-// Chequeos baratos que atrapan el 99% de las salidas rotas SIN levantar un browser. No
-// intenta validar que el HTML sea semánticamente perfecto (para eso está el render y su
-// fallback), solo que estén las piezas sin las cuales HyperFrames no renderiza nada.
+export type VideoContent = {
+  slides: string[]; // textos en pantalla, uno por slide
+  photoQuery: string;
+  durationSeconds: number | null;
+  caption: string;
+  hashtags: string[];
+};
 
-export type CompositionKind = "video" | "image";
+/** Nunca tira: si faltan marcadores, slides queda vacío y el caller usa el contenido del libreto. */
+export function parseVideoContent(raw: string): VideoContent {
+  const others = (self: string) => ALL_MARKERS.filter((m) => m !== self);
+  const slidesRaw = sectionBetween(raw, M.slides, others(M.slides));
+  const slides = slidesRaw
+    .split(/\n+/)
+    .map((s) => s.replace(/^[-*•\d.)\s]+/, "").trim()) // limpia viñetas/numeración
+    .filter(Boolean)
+    .slice(0, 6);
+  const photoQuery = sectionBetween(raw, M.photoQuery, others(M.photoQuery)).replace(/[\r\n]+/g, " ").trim();
+  const durationMatch = sectionBetween(raw, M.duration, others(M.duration)).match(/\d+/);
+  return {
+    slides,
+    photoQuery,
+    durationSeconds: durationMatch ? parseInt(durationMatch[0], 10) : null,
+    caption: sectionBetween(raw, M.caption, others(M.caption)),
+    hashtags: parseHashtags(sectionBetween(raw, M.hashtags, others(M.hashtags))),
+  };
+}
 
-export function validateComposition(html: string, kind: CompositionKind): { ok: boolean; errors: string[] } {
-  const errors: string[] = [];
-  if (!html || html.length < 200) errors.push("HTML vacío o demasiado corto");
-  if (!/<html[\s>]/i.test(html)) errors.push("Falta <html>");
-  if (!/<\/body>\s*<\/html>/i.test(html.replace(/\s+$/g, "") + "")) {
-    if (!/<\/html>/i.test(html)) errors.push("Falta </html> de cierre");
-  }
+export type ImageContent = {
+  headline: string;
+  subtext: string;
+  caption: string;
+  hashtags: string[];
+};
 
-  if (kind === "video") {
-    // Contrato HyperFrames: sin timeline registrado no hay seek → no hay render.
-    if (!/window\.__timelines/.test(html)) errors.push("No registra window.__timelines (timeline GSAP obligatorio)");
-    if (!/gsap\.timeline/.test(html)) errors.push("No crea una timeline GSAP");
-    if (!/data-composition-id/.test(html)) errors.push("Falta <meta data-composition-id>");
-    if (!/gsap\.min\.js/.test(html)) errors.push("No incluye el script local de gsap (./gsap.min.js)");
-    // Peligro de contrato: HyperFrames maneja visibility de los .clip. Si el modelo pone
-    // visibility en un script se pelea con el runtime. No lo bloqueamos, pero lo anotamos.
-  }
-
-  // Recursos remotos: el render corre offline (projectDir servido local). Cualquier http(s)
-  // en src/href que no sea gsap va a fallar la descarga o colgar el frame.
-  const remote = [...html.matchAll(/(?:src|href)\s*=\s*["'](https?:\/\/[^"']+)["']/gi)]
-    .map((m) => m[1])
-    .filter((u) => !/gsap/.test(u));
-  if (remote.length > 0) errors.push(`Referencia recursos remotos (no permitido en render offline): ${remote[0]}`);
-
-  return { ok: errors.length === 0, errors };
+export function parseImageContent(raw: string): ImageContent {
+  const others = (self: string) => ALL_MARKERS.filter((m) => m !== self);
+  return {
+    headline: sectionBetween(raw, M.headline, others(M.headline)).replace(/[\r\n]+/g, " ").trim(),
+    subtext: sectionBetween(raw, M.subtext, others(M.subtext)).replace(/[\r\n]+/g, " ").trim(),
+    caption: sectionBetween(raw, M.caption, others(M.caption)),
+    hashtags: parseHashtags(sectionBetween(raw, M.hashtags, others(M.hashtags))),
+  };
 }
 
 // ── Inyección de audio ─────────────────────────────────────────
@@ -212,44 +196,28 @@ function buildBackgroundLayer(photoFile: string | null, t: Theme): string {
     <div id="hf-glow" style="position:absolute;width:900px;height:900px;border-radius:50%;top:-200px;right:-200px;z-index:0;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 65%)"></div>`;
 }
 
-/**
- * Inserta la capa de fondo detrás del contenido de una composición del LLM. El contrato le
- * pide al modelo NO pintar un fondo opaco (deja el canvas transparente); acá se fuerza igual
- * `html,body,#stage` transparentes y se empuja el contenido (.clip) por encima del overlay,
- * por si el modelo desobedece. Elige el tema por hash estable (para el caso sin foto).
- */
-export function injectBackground(html: string, photoFile: string | null): string {
-  const t = THEMES[stableIndex(html.slice(0, 200), THEMES.length)];
-  const layer = buildBackgroundLayer(photoFile, t);
-  const css = `<style>html,body,#stage{background:transparent !important}#stage>.clip,#stage>div.clip{z-index:10}</style>`;
-  let out = html.includes("</head>") ? html.replace("</head>", `${css}</head>`) : `${css}${html}`;
-  // Insertar la capa como primer hijo del #stage (o del body si no hay #stage).
-  if (/<div[^>]*id=["']stage["'][^>]*>/i.test(out)) {
-    out = out.replace(/(<div[^>]*id=["']stage["'][^>]*>)/i, `$1\n${layer}`);
-  } else if (/<body[^>]*>/i.test(out)) {
-    out = out.replace(/(<body[^>]*>)/i, `$1\n${layer}`);
-  }
-  return out;
-}
+export type SlideText = { kicker: string; text: string };
 
 /**
- * Composición de respaldo: un slideshow vertical con tema de color, textura de puntos, un
- * ícono SVG por slide, glow animado, y texto que entra con easing real (no fade plano).
- * Cumple el contrato de HyperFrames al pie, así que si el LLM falla, esto SIEMPRE renderiza.
+ * Builder CANÓNICO del video: un slideshow vertical con tema de color, textura de puntos, un
+ * ícono SVG por slide, glow animado, y texto que entra con easing real. Recibe los slides ya
+ * armados (los del LLM o los derivados del libreto), así el ESTILO (tamaño grande, contraste,
+ * paleta) lo controlamos SIEMPRE nosotros — el modelo solo pone el contenido. Cumple el
+ * contrato de HyperFrames al pie: SIEMPRE renderiza.
  */
-export function buildFallbackVideoComposition(
-  spec: FallbackSpec,
-  durationSeconds = DEFAULT_COMPOSITION_DURATION_S,
-  photoFile: string | null = null
-): string {
-  const t = THEMES[stableIndex(spec.keyMessage || spec.businessName, THEMES.length)];
+export function buildVideoComposition(opts: {
+  slides: SlideText[];
+  themeSeed: string;
+  durationSeconds?: number;
+  photoFile?: string | null;
+}): string {
+  const durationSeconds = opts.durationSeconds ?? DEFAULT_COMPOSITION_DURATION_S;
+  const photoFile = opts.photoFile ?? null;
+  const t = THEMES[stableIndex(opts.themeSeed, THEMES.length)];
   const { width: W, height: H } = VIDEO_DIMENSIONS;
 
-  const slides = [
-    { kicker: spec.businessName || "", text: spec.keyMessage },
-    ...spec.talkingPoints.slice(0, 3).map((p) => ({ kicker: "", text: p })),
-    ...(spec.cta ? [{ kicker: "", text: spec.cta }] : []),
-  ].filter((s) => s.text);
+  const slides = opts.slides.filter((s) => s.text).slice(0, 6);
+  if (slides.length === 0) slides.push({ kicker: "", text: "" });
 
   const n = slides.length || 1;
   const per = durationSeconds / n;
@@ -313,6 +281,29 @@ export function buildFallbackVideoComposition(
     window.__timelines["promo"] = tl;
   </script>
 </body></html>`;
+}
+
+/** Deriva los slides del libreto (cuando el LLM no dio contenido usable). */
+export function slidesFromSpec(spec: FallbackSpec): SlideText[] {
+  return [
+    { kicker: spec.businessName || "", text: spec.keyMessage },
+    ...spec.talkingPoints.slice(0, 3).map((p) => ({ kicker: "", text: p })),
+    ...(spec.cta ? [{ kicker: "", text: spec.cta }] : []),
+  ].filter((s) => s.text);
+}
+
+/** Fallback: arma el video con el contenido del libreto (mismo builder canónico). */
+export function buildFallbackVideoComposition(
+  spec: FallbackSpec,
+  durationSeconds = DEFAULT_COMPOSITION_DURATION_S,
+  photoFile: string | null = null
+): string {
+  return buildVideoComposition({
+    slides: slidesFromSpec(spec),
+    themeSeed: spec.keyMessage || spec.businessName,
+    durationSeconds,
+    photoFile,
+  });
 }
 
 /** Tarjeta estática de respaldo para template_image (se screenshotea, no se anima). */

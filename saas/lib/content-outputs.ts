@@ -14,17 +14,18 @@ import {
 } from "@/lib/video-providers/template-render";
 import { renderCompositionToVideo } from "@/lib/video-providers/hyperframes-render";
 import {
-  parseCompositionOutput,
-  validateComposition,
+  parseVideoContent,
+  parseImageContent,
   ensureAudioElement,
-  injectBackground,
-  buildFallbackVideoComposition,
+  buildVideoComposition,
   buildFallbackImageCard,
+  slidesFromSpec,
   clampDuration,
   DEFAULT_COMPOSITION_DURATION_S,
   IMAGE_DIMENSIONS,
   PHOTO_ASSET_REF,
   type FallbackSpec,
+  type SlideText,
 } from "@/lib/video-providers/composition";
 import { fetchStockPhoto, stockCreditLine } from "@/lib/video-providers/pexels";
 import { getContentDraftById } from "@/lib/content-drafts";
@@ -245,12 +246,6 @@ export async function generateCompositionForOutput(row: ContentOutput): Promise<
     cta: draft.cta || "",
     businessName: typeof agent.config.business_name === "string" ? agent.config.business_name : "",
   };
-  const parsed = parseCompositionOutput(result.output);
-  const check = validateComposition(parsed.html, isTemplateVideo ? "video" : "image");
-  const usingFallback = !check.ok;
-  if (usingFallback) {
-    console.error(`[content-outputs] Composición ${row.format} inválida, usando fallback:`, check.errors.join("; "));
-  }
 
   let compositionHtml: string;
   let caption: string | null;
@@ -259,27 +254,42 @@ export async function generateCompositionForOutput(row: ContentOutput): Promise<
   let compositionDuration = DEFAULT_COMPOSITION_DURATION_S;
 
   if (isTemplateVideo) {
-    compositionDuration = usingFallback ? DEFAULT_COMPOSITION_DURATION_S : clampDuration(parsed.durationSeconds);
+    // El modelo da SOLO el contenido (slides/foto/duración); el HTML lo arma buildVideoComposition
+    // con diseño garantizado (texto grande, contraste, foto de fondo). Si el modelo no dio slides
+    // usables, se derivan del libreto.
+    const content = parseVideoContent(result.output);
+    compositionDuration = clampDuration(content.durationSeconds);
+    const businessName = fallbackSpec.businessName;
+    const slides: SlideText[] = content.slides.length
+      ? content.slides.map((text, i) => ({ kicker: i === 0 ? businessName : "", text }))
+      : slidesFromSpec(fallbackSpec);
+
     const businessType = typeof agent.config.business_type === "string" ? agent.config.business_type : "";
-    const query = (!usingFallback && parsed.photoQuery) ? parsed.photoQuery : derivePhotoQuery(businessType, fallbackSpec.keyMessage);
+    const query = content.photoQuery || derivePhotoQuery(businessType, fallbackSpec.keyMessage);
     const photo = await fetchStockPhoto(query, { locale: "es-ES" });
     backgroundUrl = photo?.url ?? null;
-    const photoFile = photo ? PHOTO_ASSET_REF : null;
 
-    compositionHtml = usingFallback
-      ? buildFallbackVideoComposition(fallbackSpec, compositionDuration, photoFile)
-      : injectBackground(parsed.html, photoFile);
-    caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
-    hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
-    if (photo) caption = [caption, stockCreditLine({ kind: "photo", ...photo })].filter(Boolean).join("\n");
+    compositionHtml = buildVideoComposition({
+      slides,
+      themeSeed: fallbackSpec.keyMessage || businessName,
+      durationSeconds: compositionDuration,
+      photoFile: photo ? PHOTO_ASSET_REF : null,
+    });
     // Audio con la duración de la parte visual (si no, el video queda estirado al largo del audio).
     compositionHtml = ensureAudioElement(compositionHtml, compositionDuration);
+
+    caption = content.caption || draft.cta || null;
+    hashtags = content.hashtags.length ? content.hashtags : draft.hashtags;
+    if (photo) caption = [caption, stockCreditLine({ kind: "photo", ...photo })].filter(Boolean).join("\n");
   } else {
-    compositionHtml = usingFallback
-      ? buildFallbackImageCard({ headline: fallbackSpec.keyMessage, subtext: fallbackSpec.talkingPoints[0] || "", hashtags: fallbackSpec.hashtags })
-      : parsed.html;
-    caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
-    hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
+    const content = parseImageContent(result.output);
+    compositionHtml = buildFallbackImageCard({
+      headline: content.headline || fallbackSpec.keyMessage,
+      subtext: content.subtext || fallbackSpec.talkingPoints[0] || "",
+      hashtags: content.hashtags.length ? content.hashtags : fallbackSpec.hashtags,
+    });
+    caption = content.caption || draft.cta || null;
+    hashtags = content.hashtags.length ? content.hashtags : draft.hashtags;
   }
 
   const { data, error } = await getAdmin()

@@ -208,82 +208,72 @@ Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estruct
 // la validación y el fallback viven en lib/video-providers/composition.ts.
 
 /**
- * Salida por MARCADORES (no JSON): meter un documento HTML entero dentro de un string
- * JSON escapado es una fuente inagotable de comillas rotas. Los marcadores parsean con un
- * split y toleran texto alrededor.
+ * El diseño del video (tipografía grande, contraste, animación, foto de fondo) lo arma el
+ * SISTEMA. El modelo solo aporta el CONTENIDO por marcadores — así garantizamos que el texto
+ * sea grande y legible y la paleta consistente, en vez de depender de que el modelo escriba
+ * buen HTML (que salía con texto diminuto y colores raros).
  */
 export function buildVideoCompositionInstructions(label: string): string {
-  return `## Formato de salida para ${label} (VIDEO vertical, lo escribís vos como HTML)
+  return `## Formato de salida para ${label} (VIDEO vertical corto)
 
-Vas a ENTREGAR el video como una composición HTML+CSS+GSAP que un motor headless renderiza
-a MP4. No es un guion ni un JSON: es el documento HTML completo de la pieza, y tenés
-libertad creativa total sobre color, tipografía, layout y animación — aprovechala para que
-cada pieza se sienta distinta y con vida (NO uses siempre el mismo color ni solo fades).
+El video lo ARMAMOS NOSOTROS con un diseño profesional: texto grande, alto contraste, íconos,
+animación con easing y una foto real de fondo. Vos NO escribís HTML ni CSS — solo aportás el
+CONTENIDO. Concentrate en que el mensaje sea claro y con gancho.
 
-Reglas OBLIGATORIAS del motor (si faltan, no renderiza):
-1. Lienzo vertical 1080×1920. Incluí <meta data-composition-id="promo" data-width="1080" data-height="1920">.
-2. Cargá GSAP con <script src="./gsap.min.js"></script> (ruta local exacta — NO uses un CDN).
-3. Cada bloque de texto/elemento temporizado va con class="clip" y arranca en visibility:hidden.
-   El motor prende/apaga la visibilidad según data-start/data-duration — vos NUNCA toques visibility.
-4. Poné data-start (segundo en que aparece) y data-duration (cuánto dura) en cada .clip, y data-track-index (entero, mayor = más al frente).
-5. Creá UNA timeline pausada y registrala así (la clave DEBE ser "promo"):
-   var tl = gsap.timeline({paused:true}); ... window.__timelines = window.__timelines || {}; window.__timelines["promo"] = tl;
-6. Animá SOLO propiedades visuales (opacity, transform, color) con la timeline.
-7. Prohibido cualquier recurso remoto (imágenes, fuentes, videos por http). Solo CSS y ./gsap.min.js. Usá formas/SVG y fuentes del sistema (Arial/Helvetica).
+Devolvé EXACTAMENTE estos bloques, con estos marcadores literales:
 
-FONDO — lo pone el sistema, vos NO:
-- Detrás de tu contenido, el sistema compone automáticamente una FOTO real relacionada con el
-  tema, con un degradé oscuro encima para que el texto se lea. Vos diseñás solo el PRIMER PLANO.
-- Por eso NO pintes un fondo opaco a pantalla completa (nada de body/#stage con background sólido
-  que tape la foto). Dejá el fondo transparente; podés usar tu propio degradé sutil semi-transparente si querés.
-- Declará en ===PHOTO_QUERY=== 2 a 4 palabras (en español) que describan la foto de fondo ideal
-  para este tema (ej: "oficina contable", "restaurante comida", "gente entrenando gimnasio").
+===SLIDES===
+(3 a 5 frases CORTAS, una por línea — cada línea es una pantalla del video. La primera es el
+ hook que engancha. Máximo ~8 palabras por línea. Directas y con gancho. Sin numerar, sin viñetas.)
+===PHOTO_QUERY===
+(2 a 4 palabras EN ESPAÑOL que describan la foto de fondo ideal para el tema, ej: "oficina contable",
+ "restaurante comida", "gente entrenando gimnasio")
+===DURATION===
+(un número de 10 a 18 — la duración total en segundos, acorde a la cantidad de slides)
+===CAPTION===
+(caption corto para el pie del video, con gancho y CTA)
+===HASHTAGS===
+(2 a 4 hashtags, separados por coma)
 
-DURACIÓN — muy importante:
-- Elegí una duración total de 10 a 18 segundos y declála en el bloque ===DURATION=== (solo el número, en segundos).
-- Tu timeline (las animaciones) tiene que cubrir EXACTAMENTE esa duración de punta a punta.
-  El último elemento debe seguir en pantalla hasta el final: NO dejes segundos finales vacíos
-  (un video que dura 15s con el texto terminando en el 8 se ve roto).
-
-Enriquecé lo visual (que no sea solo texto sobre un color):
-- Incluí gráficos SVG INLINE (íconos line-art, formas, ilustraciones simples) relacionados con
-  el mensaje — el SVG va dentro del HTML, no es un recurso remoto, así que sí se puede.
-- Animalos junto con el texto (que entren con scale/rotación/trazo).
-- Usá easing real (power3.out, back.out), un color de acento, textura de fondo (patrón de
-  puntos/líneas con CSS), y jerarquía tipográfica (kicker chico + titular grande).
-
-Devolvé EXACTAMENTE estos cinco bloques, en este orden, con estos marcadores literales:
-
-===HTML===
-<!doctype html> ... </html>   (el documento completo, primer plano sobre fondo transparente)
+Ejemplo:
+===SLIDES===
+Tu declaración de renta sin estrés
+Todo digital, sin filas
+Te respondemos en 24 horas
+Agendá tu consulta gratis
+===PHOTO_QUERY===
+oficina contable moderna
 ===DURATION===
 14
-===PHOTO_QUERY===
-oficina contable
 ===CAPTION===
-caption corto para el pie del video, con gancho y CTA
+Dejá los números en nuestras manos 👇 Agendá gratis.
 ===HASHTAGS===
-hashtag1, hashtag2, hashtag3`;
+contabilidad, pymes, impuestos`;
 }
 
 export function buildImageCardInstructions(label: string): string {
-  return `## Formato de salida para ${label} (IMAGEN, la escribís vos como HTML)
+  return `## Formato de salida para ${label} (IMAGEN / placa)
 
-Vas a ENTREGAR una tarjeta gráfica como HTML+CSS que se captura a PNG. Tenés libertad
-creativa total sobre color, tipografía y layout — que se vea como un buen post de diseño,
-no un cartel plano de un solo color. NO se anima (es una imagen fija), así que no uses GSAP.
+La tarjeta la DISEÑAMOS NOSOTROS (fondo, tipografía grande, colores). Vos solo aportás el texto.
 
-Reglas OBLIGATORIAS:
-1. Lienzo 1080×1350 (formato feed 4:5). El <body> debe medir exactamente ese tamaño.
-2. Todo el estilo inline o en un <style> — cero recursos remotos (sin imágenes/fuentes por http). Fuentes del sistema.
-3. Texto corto y legible a simple vista: un titular grande (máx ~8 palabras) y a lo sumo una línea de apoyo.
+Devolvé EXACTAMENTE estos bloques, con estos marcadores literales:
 
-Devolvé EXACTAMENTE estos tres bloques, con estos marcadores literales:
-
-===HTML===
-<!doctype html> ... </html>
+===HEADLINE===
+(la idea central, máximo ~8 palabras — es lo más grande de la placa)
+===SUBTEXT===
+(una línea de apoyo, máximo ~15 palabras, o dejalo vacío si el headline alcanza)
 ===CAPTION===
-una línea de apoyo/caption para el pie (puede ir vacía)
+(caption/línea para el pie, puede ir vacía)
 ===HASHTAGS===
-hashtag1, hashtag2`;
+(2 a 4 hashtags, separados por coma)
+
+Ejemplo:
+===HEADLINE===
+Abrimos los sábados
+===SUBTEXT===
+Reservá tu turno online en 1 minuto
+===CAPTION===
+Ahora también sábados 🎉
+===HASHTAGS===
+turnos, salud`;
 }

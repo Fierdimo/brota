@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
-  parseCompositionOutput,
-  validateComposition,
+  parseVideoContent,
+  parseImageContent,
   ensureAudioElement,
+  buildVideoComposition,
   buildFallbackVideoComposition,
   buildFallbackImageCard,
+  slidesFromSpec,
   clampDuration,
-  injectBackground,
-  PHOTO_ASSET_REF,
   DEFAULT_COMPOSITION_DURATION_S,
 } from "@/lib/video-providers/composition";
 
@@ -19,40 +19,32 @@ const SPEC = {
   businessName: "Estudio Vega",
 };
 
-describe("parseCompositionOutput", () => {
-  it("separa html/duration/photoQuery/caption/hashtags por marcadores y limpia el fence ```html", () => {
-    const raw = `intro\n===HTML===\n\`\`\`html\n<!doctype html><html></html>\n\`\`\`\n===DURATION===\n14\n===PHOTO_QUERY===\noficina contable\n===CAPTION===\nMirá esto 👇\n===HASHTAGS===\n#uno, dos , #tres`;
-    const p = parseCompositionOutput(raw);
-    expect(p.html).toBe("<!doctype html><html></html>");
-    expect(p.durationSeconds).toBe(14);
+describe("parseVideoContent", () => {
+  it("separa slides/photoQuery/duration/caption/hashtags y limpia viñetas", () => {
+    const raw = `intro\n===SLIDES===\n- Uno\n2. Dos\n• Tres\n===PHOTO_QUERY===\noficina contable\n===DURATION===\n14\n===CAPTION===\nMirá esto 👇\n===HASHTAGS===\n#a, b , #c`;
+    const p = parseVideoContent(raw);
+    expect(p.slides).toEqual(["Uno", "Dos", "Tres"]);
     expect(p.photoQuery).toBe("oficina contable");
+    expect(p.durationSeconds).toBe(14);
     expect(p.caption).toBe("Mirá esto 👇");
-    expect(p.hashtags).toEqual(["uno", "dos", "tres"]);
+    expect(p.hashtags).toEqual(["a", "b", "c"]);
   });
 
-  it("sin marcadores devuelve vacío (el caller cae al fallback)", () => {
-    const p = parseCompositionOutput("el modelo se mandó un texto suelto");
-    expect(p.html).toBe("");
-    expect(p.hashtags).toEqual([]);
+  it("sin marcadores devuelve slides vacío (el caller usa el libreto)", () => {
+    const p = parseVideoContent("texto suelto");
+    expect(p.slides).toEqual([]);
     expect(p.durationSeconds).toBeNull();
     expect(p.photoQuery).toBe("");
   });
 });
 
-describe("injectBackground", () => {
-  const llmHtml = `<!doctype html><html><head><style>body{background:#111}</style></head><body><div id="stage"><div class="clip">hola</div></div></body></html>`;
-
-  it("con foto: inserta el <img> del fondo y fuerza el stage transparente", () => {
-    const out = injectBackground(llmHtml, PHOTO_ASSET_REF);
-    expect(out).toContain(`src="${PHOTO_ASSET_REF}"`);
-    expect(out).toContain("#stage{background:transparent");
-    expect(out.indexOf("hf-bg")).toBeLessThan(out.indexOf('class="clip"')); // el fondo va antes del contenido
-  });
-
-  it("sin foto: inserta el fondo de gradiente (no un img)", () => {
-    const out = injectBackground(llmHtml, null);
-    expect(out).toContain("hf-bg");
-    expect(out).not.toContain("<img");
+describe("parseImageContent", () => {
+  it("extrae headline/subtext/hashtags", () => {
+    const raw = `===HEADLINE===\nAbrimos sábados\n===SUBTEXT===\nReservá tu turno\n===HASHTAGS===\nturnos, salud`;
+    const p = parseImageContent(raw);
+    expect(p.headline).toBe("Abrimos sábados");
+    expect(p.subtext).toBe("Reservá tu turno");
+    expect(p.hashtags).toEqual(["turnos", "salud"]);
   });
 });
 
@@ -66,45 +58,42 @@ describe("clampDuration", () => {
   });
 });
 
-describe("validateComposition", () => {
-  it("rechaza un video sin timeline registrado", () => {
-    const html = `<!doctype html><html><head><meta data-composition-id="promo"></head><body></body></html>`;
-    const v = validateComposition(html, "video");
-    expect(v.ok).toBe(false);
-    expect(v.errors.join(" ")).toMatch(/__timelines/);
+describe("buildVideoComposition", () => {
+  const slides = [
+    { kicker: "Estudio Vega", text: "Tu declaración sin estrés" },
+    { kicker: "", text: "Todo digital" },
+  ];
+
+  it("registra la timeline 'promo', usa gsap local y textos grandes", () => {
+    const html = buildVideoComposition({ slides, themeSeed: "x" });
+    expect(html).toContain('window.__timelines["promo"]');
+    expect(html).toContain("./gsap.min.js");
+    expect(html).toContain("Tu declaración sin estrés");
+    // El tamaño del titular lo controlamos nosotros (grande), no el modelo.
+    expect(html).toMatch(/\.headline\{font-size:\d{2,3}px/);
   });
 
-  it("rechaza recursos remotos (que no sean gsap)", () => {
-    const html = buildFallbackVideoComposition(SPEC).replace(
-      "</body>",
-      '<img src="https://cdn.tld/foto.png"></body>'
-    );
-    const v = validateComposition(html, "video");
-    expect(v.ok).toBe(false);
-    expect(v.errors.join(" ")).toMatch(/remoto/i);
+  it("con foto usa el <img> de fondo; sin foto, gradiente", () => {
+    expect(buildVideoComposition({ slides, themeSeed: "x", photoFile: "./bg.jpg" })).toContain('src="./bg.jpg"');
+    expect(buildVideoComposition({ slides, themeSeed: "x" })).not.toContain("<img");
   });
 
-  it("acepta la composición de fallback (cumple el contrato al pie)", () => {
-    expect(validateComposition(buildFallbackVideoComposition(SPEC), "video").ok).toBe(true);
+  it("solo genera tween de kicker para slides con kicker", () => {
+    const html = buildVideoComposition({ slides, themeSeed: "x" });
+    expect((html.match(/\.kicker",\{opacity:0/g) || []).length).toBe(1);
   });
 });
 
-describe("buildFallbackVideoComposition", () => {
-  it("es determinista: mismo mensaje → mismo tema/HTML", () => {
+describe("buildFallbackVideoComposition / slidesFromSpec", () => {
+  it("deriva los slides del libreto (mensaje + puntos + cta)", () => {
+    const s = slidesFromSpec(SPEC);
+    expect(s[0]).toEqual({ kicker: "Estudio Vega", text: "Tu declaración de renta sin estrés" });
+    expect(s.map((x) => x.text)).toContain("Agendá tu consulta gratis");
+  });
+
+  it("es determinista y registra la timeline", () => {
     expect(buildFallbackVideoComposition(SPEC)).toBe(buildFallbackVideoComposition(SPEC));
-  });
-
-  it("registra la timeline como 'promo' y usa gsap local", () => {
-    const html = buildFallbackVideoComposition(SPEC);
-    expect(html).toContain('window.__timelines["promo"]');
-    expect(html).toContain("./gsap.min.js");
-  });
-
-  it("no genera tween de kicker para slides sin kicker (evita warnings de GSAP)", () => {
-    // Slides sin kicker: los talking points y el CTA. Solo el primer slide (businessName) lo tiene.
-    const html = buildFallbackVideoComposition(SPEC);
-    const kickerTweens = (html.match(/\.kicker",\{opacity:0/g) || []).length;
-    expect(kickerTweens).toBe(1);
+    expect(buildFallbackVideoComposition(SPEC)).toContain('window.__timelines["promo"]');
   });
 });
 

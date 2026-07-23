@@ -69,20 +69,21 @@ describe("buildContentFormatInstructions", () => {
     }
   });
 
-  it("template_video: pide una composición HTML+GSAP con marcadores, no un guion JSON", () => {
+  it("template_video: pide CONTENIDO estructurado (slides/foto), no HTML", () => {
     const block = buildContentFormatInstructions("tiktok", "template_video");
-    expect(block).toContain("===HTML===");
-    expect(block).toContain("window.__timelines");
-    expect(block).toContain("./gsap.min.js");
+    expect(block).toContain("===SLIDES===");
+    expect(block).toContain("===PHOTO_QUERY===");
+    expect(block).toContain("===DURATION===");
+    expect(block).not.toContain("===HTML===");
     expect(block).not.toContain('"scenes"');
   });
 
-  it("template_image: pide una tarjeta HTML con marcadores, sin escenas ni GSAP", () => {
+  it("template_image: pide headline/subtext estructurado, sin HTML ni escenas", () => {
     const block = buildContentFormatInstructions("linkedin", "template_image");
-    expect(block).toContain("===HTML===");
-    expect(block).toMatch(/IMAGEN/);
+    expect(block).toContain("===HEADLINE===");
+    expect(block).toContain("===SUBTEXT===");
+    expect(block).not.toContain("===HTML===");
     expect(block).not.toContain("scenes");
-    expect(block).not.toContain("window.__timelines");
   });
 
   it("sin libreto (2 argumentos) no antepone ningún bloque de contexto", () => {
