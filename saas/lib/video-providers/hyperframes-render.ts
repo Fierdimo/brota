@@ -13,10 +13,17 @@ import { createRequire } from "node:module";
 import { mkdtemp, writeFile, copyFile, readFile, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { AudioMood } from "./template-render";
 
 const require = createRequire(import.meta.url);
+
+// Raíz de saas resuelta desde la UBICACIÓN de este módulo, no desde process.cwd(): el worker
+// corre desde ../worker, así que cwd ya no es saas/ y cualquier ruta basada en cwd (como los
+// assets de audio) apuntaría al lugar equivocado. Este archivo vive en saas/lib/video-providers,
+// así que ../.. es saas/.
+const SAAS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // Resolución de binarios: idempotente y perezosa. No se pisa un override explícito del
 // entorno (prod puede querer un ffmpeg del sistema con más codecs).
@@ -36,7 +43,7 @@ function gsapPath(): string {
 }
 
 function moodTrackPath(mood: AudioMood): string {
-  return path.join(process.cwd(), "assets", "audio", "moods", `${mood}.mp3`);
+  return path.join(SAAS_ROOT, "assets", "audio", "moods", `${mood}.mp3`);
 }
 
 // Nombres de archivo que el HTML de la composición referencia con rutas relativas. El
@@ -80,7 +87,10 @@ export async function renderCompositionToVideo(
       if (existsSync(track)) await copyFile(track, path.join(dir, AUDIO_FILE));
     }
 
-    const job = createRenderJob({ fps: 30, quality: "high", format: "mp4" });
+    // best-effort: si el mix de audio falla (pista faltante/corrupta), degrada a video sin
+    // música en vez de bloquear todo el render con un RenderQualityError. Un problema de
+    // cama sonora no debe dejar la pieza colgada en "generando".
+    const job = createRenderJob({ fps: 30, quality: "high", format: "mp4", strictness: "best-effort" });
     // job.progress ya viene en escala 0-100 (ver boundedProgress en el orquestador), NO 0-1.
     await executeRenderJob(job, dir, outPath, opts.onProgress
       ? (j) => opts.onProgress!(Math.max(0, Math.min(100, Math.round(j.progress ?? 0))), j.status)
