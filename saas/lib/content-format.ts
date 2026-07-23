@@ -216,37 +216,48 @@ Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estruct
 export function buildVideoCompositionInstructions(label: string): string {
   return `## Formato de salida para ${label} (VIDEO vertical corto)
 
-El video lo ARMAMOS NOSOTROS con un diseño profesional: texto grande, alto contraste, íconos,
-animación con easing y una foto real de fondo. Vos NO escribís HTML ni CSS — solo aportás el
-CONTENIDO. Concentrate en que el mensaje sea claro y con gancho.
+Sos un COPYWRITER de publicidad para redes. El diseño lo armamos NOSOTROS (texto grande, foto,
+animación) — vos aportás el CONTENIDO, y tiene que ser copy que VENDA y frene el scroll, no
+descripciones neutras.
+
+Reglas del copy (esto es lo importante):
+- El PRIMER slide es el HOOK: tiene que parar el pulgar en 1 segundo. Usá una de estas armas:
+  un dolor concreto ("¿Cansado de perder horas con el SAT?"), una pregunta que pica la curiosidad,
+  una promesa fuerte, un número/dato ("Ahorrá 12 horas al mes"), o algo contraintuitivo.
+- Hablá de TÚ/VOS, directo al cliente. Vendé el BENEFICIO (lo que la persona GANA o deja de sufrir),
+  no la característica. Mal: "Todo digital". Bien: "Sin filas, sin papeleo, desde tu celular".
+- Concreto y con emoción. Nada de frases corporativas genéricas y aburridas ("calidad garantizada",
+  "los mejores del mercado", "todo digital"). Específico > genérico.
+- El ÚLTIMO slide es un CTA con empujón (urgencia, facilidad o algo gratis): "Agendá gratis hoy —
+  quedan pocos cupos".
+- Cada línea CORTA y con punch (máx ~7-8 palabras), pero que digan algo. Podés usar 1 emoji si suma.
 
 Devolvé EXACTAMENTE estos bloques, con estos marcadores literales:
 
 ===SLIDES===
-(3 a 5 frases CORTAS, una por línea — cada línea es una pantalla del video. La primera es el
- hook que engancha. Máximo ~8 palabras por línea. Directas y con gancho. Sin numerar, sin viñetas.)
+(3 a 5 líneas — una frase punchy por línea, arrancando por el hook y cerrando con el CTA. Sin numerar.)
 ===PHOTO_QUERY===
-(2 a 4 palabras EN ESPAÑOL que describan la foto de fondo ideal para el tema, ej: "oficina contable",
- "restaurante comida", "gente entrenando gimnasio")
+(2 a 4 palabras EN ESPAÑOL de la foto de fondo ideal, ej: "oficina contable", "gente entrenando gimnasio")
 ===DURATION===
-(un número de 10 a 18 — la duración total en segundos, acorde a la cantidad de slides)
+(un número de 10 a 18 — segundos totales, acorde a la cantidad de slides)
 ===CAPTION===
-(caption corto para el pie del video, con gancho y CTA)
+(caption para el pie, con gancho y CTA)
 ===HASHTAGS===
 (2 a 4 hashtags, separados por coma)
 
-Ejemplo:
+Ejemplo (fijate el tono, no copies el contenido):
 ===SLIDES===
-Tu declaración de renta sin estrés
-Todo digital, sin filas
-Te respondemos en 24 horas
-Agendá tu consulta gratis
+¿La declaración de renta te quita el sueño?
+Nosotros la hacemos por vos 😌
+Sin filas, sin papeleo, desde el celular
+Lista en 24 horas o menos
+Agendá gratis hoy — cupos limitados
 ===PHOTO_QUERY===
 oficina contable moderna
 ===DURATION===
-14
+15
 ===CAPTION===
-Dejá los números en nuestras manos 👇 Agendá gratis.
+Dejá de pelear con los impuestos 👇 Primera consulta gratis.
 ===HASHTAGS===
 contabilidad, pymes, impuestos`;
 }
