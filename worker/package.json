@@ -1,0 +1,14 @@
+{
+  "name": "brota-worker",
+  "private": true,
+  "type": "module",
+  "description": "Worker de background de Brota (chat turns + render de contenido). Se despliega aparte del web.",
+  "scripts": {
+    "start": "tsx --env-file=.env.local worker.ts",
+    "start:shared": "tsx --env-file=../saas/.env.local worker.ts",
+    "dev": "tsx watch --env-file=../saas/.env.local worker.ts"
+  },
+  "dependencies": {
+    "tsx": "^4.23.1"
+  }
+}

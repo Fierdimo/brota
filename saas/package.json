@@ -4,14 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "dev:all": "concurrently \"npm run dev\" \"npm run worker\"",
-    "start:all": "concurrently \"npm run start\" \"npm run worker\"",
+    "dev:all": "concurrently \"npm run dev\" \"npm --prefix ../worker run dev\"",
+    "start:all": "concurrently \"npm run start\" \"npm --prefix ../worker run start:shared\"",
     "build": "next build",
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "next start",
-    "lint": "next lint",
-    "worker": "tsx --env-file=.env.local worker.ts"
+    "lint": "next lint"
   },
   "dependencies": {
     "@hyperframes/engine": "^0.7.68",

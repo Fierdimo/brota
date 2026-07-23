@@ -289,10 +289,10 @@ export async function generateOutput(params: {
     // que el worker solo tenga que copiar la pista al projectDir y renderizar.
     compositionHtml = ensureAudioElement(compositionHtml!, DEFAULT_VIDEO_DURATION_S);
   } else if (isTemplateImage) {
-    // Rápido (una captura, no un video con duración real): se resuelve acá mismo, síncrono.
-    const buffer = await renderHtmlToImage(compositionHtml!, IMAGE_DIMENSIONS);
-    imageUrl = await uploadImageBuffer(buffer, userId);
-    outputStatus = "draft";
+    // El screenshot se movió al worker (pollImageGenerations) para no lanzar Chromium ni
+    // consumir CPU en el proceso web que sirve las páginas. Se marca generating; el worker
+    // lo rasteriza y setea image_url. La composición ya quedó en compositionHtml.
+    outputStatus = "generating";
   }
 
   const { data, error } = await getAdmin()
@@ -333,7 +333,7 @@ export async function generateOutput(params: {
   };
 }
 
-// ── Polling de generaciones en curso (llamado desde saas/worker.ts) ─────
+// ── Polling de generaciones en curso (llamado desde ../worker/worker.ts) ─────
 
 async function uploadVideoBuffer(buffer: Buffer, userId: string, outputId: string): Promise<string> {
   const path = `${userId}/${outputId}.mp4`;
@@ -441,6 +441,55 @@ export async function pollVideoGenerations(): Promise<void> {
     } catch (err) {
       console.error(`[content-outputs] Error procesando video ${row.id}:`, err);
     }
+  }
+}
+
+// ── Render de imágenes (template_image) en el worker ───────────
+// Loop separado y rápido: el screenshot de una tarjeta tarda ~1-2s, no minutos como un
+// video. Si compartiera el tick de pollVideoGenerations, una imagen podría quedar atrás de
+// un video de 2 min. Por eso el worker lo corre en su propio intervalo corto (~4s).
+//
+// El guard evita que dos ticks se pisen si llega un lote de imágenes (un render lento
+// dejaría al setInterval encolando ticks sobre las mismas filas).
+let imagePollInFlight = false;
+
+export async function pollImageGenerations(): Promise<void> {
+  if (imagePollInFlight) return;
+  imagePollInFlight = true;
+  try {
+    const { data: pending } = await getAdmin()
+      .from("content_outputs")
+      .select("*")
+      .eq("status", "generating")
+      .eq("format", "template_image");
+
+    if (!pending || pending.length === 0) return;
+
+    for (const row of pending as ContentOutput[]) {
+      try {
+        if (!row.composition_html) {
+          await getAdmin()
+            .from("content_outputs")
+            .update({ status: "failed", video_error: "Falta la composición de la imagen", updated_at: new Date().toISOString() })
+            .eq("id", row.id);
+          continue;
+        }
+        const buffer = await renderHtmlToImage(row.composition_html, IMAGE_DIMENSIONS);
+        const url = await uploadImageBuffer(buffer, row.user_id);
+        await getAdmin()
+          .from("content_outputs")
+          .update({ status: "draft", image_url: url, render_progress: 100, updated_at: new Date().toISOString() })
+          .eq("id", row.id);
+      } catch (err) {
+        console.error(`[content-outputs] Error procesando imagen ${row.id}:`, err);
+        await getAdmin()
+          .from("content_outputs")
+          .update({ status: "failed", video_error: "No se pudo generar la imagen", updated_at: new Date().toISOString() })
+          .eq("id", row.id);
+      }
+    }
+  } finally {
+    imagePollInFlight = false;
   }
 }
 
