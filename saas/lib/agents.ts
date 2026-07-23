@@ -1,4 +1,5 @@
 import { getAdmin } from "@/lib/admin";
+import { getBusiness } from "@/lib/business";
 
 export type AgentType = "leadgen" | "support" | "content" | "research" | "invoice";
 export type AgentStatus = "inactive" | "active" | "paused";
@@ -6,13 +7,16 @@ export type AgentStatus = "inactive" | "active" | "paused";
 export type Agent = {
   id: string;
   user_id: string;
-  area_id: string | null;
+  business_id: string;
   type: AgentType;
   name: string;
+  /** El encargo específico de esta campaña, en texto libre. */
+  brief: string;
   config: Record<string, unknown>;
   status: AgentStatus;
+  /** null = sin tope propio; solo lo limita el pool del negocio. */
+  monthly_credit_cap: number | null;
   usage_count: number;
-  usage_limit: number;
   created_at: string;
   updated_at: string;
 };
@@ -20,9 +24,8 @@ export type Agent = {
 export type AgentInput = {
   type: AgentType;
   name: string;
-  area_id?: string;
+  brief?: string;
   config?: Record<string, unknown>;
-  usage_limit?: number;
 };
 
 export type AgentStats = {
@@ -82,16 +85,29 @@ export async function getAgent(userId: string, agentId: string): Promise<Agent |
   return (data as Agent) ?? null;
 }
 
+/**
+ * Crea un agente, que en el modelo nuevo es una campaña del negocio.
+ *
+ * Exige que el negocio exista: `agents.business_id` es NOT NULL a propósito, y
+ * un agente sin negocio no tendría de dónde sacar ni la identidad ni el
+ * conocimiento — respondería en genérico, que es justamente lo que este modelo
+ * viene a resolver.
+ */
 export async function createAgent(userId: string, input: AgentInput): Promise<Agent> {
+  const business = await getBusiness(userId);
+  if (!business) {
+    throw new Error("Configurá tu negocio antes de crear agentes.");
+  }
+
   const { data, error } = await getAdmin()
     .from("agents")
     .insert({
       user_id: userId,
+      business_id: business.id,
       type: input.type,
       name: input.name,
-      area_id: input.area_id || null,
+      brief: input.brief || "",
       config: input.config || {},
-      usage_limit: input.usage_limit || 0,
       status: "inactive",
     })
     .select()
@@ -104,7 +120,7 @@ export async function createAgent(userId: string, input: AgentInput): Promise<Ag
 export async function updateAgent(
   userId: string,
   agentId: string,
-  fields: Partial<Pick<Agent, "name" | "config" | "area_id" | "usage_limit">>
+  fields: Partial<Pick<Agent, "name" | "brief" | "config" | "monthly_credit_cap">>
 ): Promise<void> {
   await getAdmin()
     .from("agents")

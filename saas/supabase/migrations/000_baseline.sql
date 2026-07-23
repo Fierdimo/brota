@@ -313,8 +313,11 @@ create table public.knowledge_docs (
   file_type   text not null,
   file_size   int,
   file_path   text not null,
+  -- 'error', no 'failed': es el valor que escribe updateOcrStatus() cuando el
+  -- OCR falla. El esquema viejo no tenía CHECK acá, así que la constraint es
+  -- nueva y tiene que respetar lo que el código ya escribe.
   ocr_status  text not null default 'pending'
-                check (ocr_status in ('pending','processing','done','failed')),
+                check (ocr_status in ('pending','processing','done','error')),
   ocr_text    text,
   okf_content jsonb,
   created_at  timestamptz not null default now()

@@ -39,12 +39,11 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const body = await req.json();
-  const { type, name, area_id, config, usage_limit } = body as {
+  const { type, name, brief, config } = body as {
     type: AgentType;
     name: string;
-    area_id?: string;
+    brief?: string;
     config?: Record<string, unknown>;
-    usage_limit?: number;
   };
 
   if (!type || !name) {
@@ -81,24 +80,17 @@ export async function POST(req: Request) {
     );
   }
 
-  // Un agente por suscripción: no hace falta un límite aparte. Antes el plan
-  // base traía un cupo de agentes; ahora tener la suscripción ES el permiso, y
-  // el chequeo de arriba ya lo cubre.
-  const agents = await getAgents(user.id);
-  if (agents.some((a) => a.type === type)) {
-    return NextResponse.json(
-      { error: `Ya tenés un agente ${agentMeta(type).name}.` },
-      { status: 409 }
-    );
-  }
+  // Agentes ILIMITADOS: ya no hay un tope de uno por tipo. Cada agente es una
+  // campaña, así que tener dos LeadGen (uno para el 2x1, otro para descuentos
+  // del finde) o dos de Contenido (TikTok y Facebook) es el caso normal, no un
+  // error. Lo único que limita es el consumo del pool compartido.
 
   try {
     const agent = await createAgent(user.id, {
       type,
       name,
-      area_id,
+      brief,
       config,
-      usage_limit,
     });
     return NextResponse.json({ agent }, { status: 201 });
   } catch (error) {

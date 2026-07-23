@@ -1,7 +1,8 @@
 import { getAdmin } from "@/lib/admin";
 import { getAgentPrompt, initAgentPrompt, renderTemplate } from "@/lib/prompts";
 import { incrementAgentUsage } from "@/lib/agents";
-import { buildKnowledgeContext, injectIntoSystemPrompt } from "@/lib/knowledge/inject";
+import { buildKnowledgeContext, injectIntoSystemPrompt, injectBriefIntoSystemPrompt } from "@/lib/knowledge/inject";
+import { getBusiness, businessToVars, buildBusinessProfileBlock } from "@/lib/business";
 import { deductCredits, getCreditBalance, CREDIT_COSTS } from "@/lib/subscriptions";
 import {
   extractTicketState,
@@ -247,20 +248,44 @@ export async function runAgent(
   }
   if (!prompt) throw new Error("Agente sin prompt configurado");
 
-  // 2. Renderizar template con variables
-  let systemPrompt = renderTemplate(prompt.system_prompt, vars);
+  // 2. Renderizar template con variables.
+  //
+  // Las del negocio van PRIMERO y las del llamador pisan: `{{business_name}}` y
+  // compañía salen ahora de `businesses`, que es la única fuente. Antes cada
+  // llamador las sacaba de `agent.config`, donde estaban duplicadas por agente
+  // y se desincronizaban solas.
+  const business = await getBusiness(userId);
+  const varsWithBusiness = { ...businessToVars(business), ...vars };
+  let systemPrompt = renderTemplate(prompt.system_prompt, varsWithBusiness);
+
+  // Perfil del negocio, antes que nada: es el marco de todo lo demás.
+  const profileBlock = buildBusinessProfileBlock(business);
+  if (profileBlock) systemPrompt = `${systemPrompt}\n\n${profileBlock}`;
 
   // Overrides por turno (los setea el bloque de Content para composición).
   let modelOverride: string | undefined;
   let maxTokensOverride: number | undefined;
   const userPrompt = userMessage || (prompt.user_prompt_template
-    ? renderTemplate(prompt.user_prompt_template, vars)
+    ? renderTemplate(prompt.user_prompt_template, varsWithBusiness)
     : "");
 
-  // 2b. Inyectar knowledge context del agente
+  // 2b. Conocimiento: el del negocio (que ven todos los agentes) más el de esta
+  // campaña. Antes acá solo entraban los documentos propios del agente, así que
+  // el menú y la lista de precios había que resubirlos a cada campaña nueva.
   const knowledgeContext = await buildKnowledgeContext(userId, { agentId });
   if (knowledgeContext) {
     systemPrompt = injectIntoSystemPrompt(systemPrompt, knowledgeContext);
+  }
+
+  // 2b1. El encargo de ESTA campaña, al final: es lo más específico que hay, así
+  // que tiene que poder pisar tanto al perfil como al conocimiento general.
+  const { data: agentRow } = await getAdmin()
+    .from("agents")
+    .select("brief")
+    .eq("id", agentId)
+    .maybeSingle();
+  if (agentRow?.brief) {
+    systemPrompt = injectBriefIntoSystemPrompt(systemPrompt, agentRow.brief as string);
   }
 
   // 2b2. Content Agent: dos etapas del wizard, en código (no en el template guardado por

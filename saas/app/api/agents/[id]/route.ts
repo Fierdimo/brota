@@ -30,14 +30,14 @@ export async function PUT(req: Request, { params }: Params) {
   if (!agent) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
 
   const body = await req.json();
-  const { name, config, area_id, usage_limit } = body as {
+  const { name, brief, config, monthly_credit_cap } = body as {
     name?: string;
+    brief?: string;
     config?: Record<string, unknown>;
-    area_id?: string | null;
-    usage_limit?: number;
+    monthly_credit_cap?: number | null;
   };
 
-  await updateAgent(user.id, id, { name, config, area_id, usage_limit });
+  await updateAgent(user.id, id, { name, brief, config, monthly_credit_cap });
 
   return NextResponse.json({ ok: true });
 }

@@ -73,8 +73,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ leads: [], results: [] });
   }
 
-  // 3. Construir contexto desde documentos del usuario
-  const knowledgeContext = await buildKnowledgeContext(user.id, { areaId: area.id });
+  // 3. Contexto desde los documentos del negocio.
+  //
+  // Por ahora solo los globales: esta ruta todavía trabaja sobre `areas`, que
+  // el modelo nuevo elimina. Cuando la fase 3 la reescriba para que cuelgue del
+  // agente LeadGen, acá va `{ agentId }` y suma también los de esa campaña.
+  const knowledgeContext = await buildKnowledgeContext(user.id, { onlyBusiness: true });
 
   // 4. Analizar con IA (contextualizado al área + documentos del usuario)
   const usage = newUsage();
