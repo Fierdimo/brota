@@ -34,12 +34,29 @@ const M = {
   html: "===HTML===",
   caption: "===CAPTION===",
   hashtags: "===HASHTAGS===",
+  duration: "===DURATION===",
 } as const;
+
+// Duración del video, en segundos. El audio que inyectamos y la parte visual TIENEN que durar
+// lo mismo: HyperFrames toma la duración del elemento temporizado más largo, así que si el
+// audio dura más que la animación, el video queda con segundos finales sin texto (el bug de
+// "30s de video pero el texto solo 10s"). Por eso el modelo declara su duración y la usamos
+// tanto para el audio como para el registro.
+export const DEFAULT_COMPOSITION_DURATION_S = 15;
+const MIN_DURATION_S = 8;
+const MAX_DURATION_S = 25;
+
+export function clampDuration(seconds: number | null | undefined): number {
+  if (!seconds || !Number.isFinite(seconds)) return DEFAULT_COMPOSITION_DURATION_S;
+  return Math.max(MIN_DURATION_S, Math.min(MAX_DURATION_S, Math.round(seconds)));
+}
 
 export type ParsedComposition = {
   html: string;
   caption: string;
   hashtags: string[];
+  /** Duración declarada por el modelo (===DURATION===), o null si no la puso. */
+  durationSeconds: number | null;
 };
 
 function sectionBetween(raw: string, start: string, nextMarkers: string[]): string {
@@ -56,18 +73,23 @@ function sectionBetween(raw: string, start: string, nextMarkers: string[]): stri
 
 /** Nunca tira: si faltan marcadores devuelve strings vacíos y el caller decide el fallback. */
 export function parseCompositionOutput(raw: string): ParsedComposition {
-  let html = sectionBetween(raw, M.html, [M.caption, M.hashtags]);
+  const others = [M.caption, M.hashtags, M.duration];
+  let html = sectionBetween(raw, M.html, others);
   // Defensa: el modelo a veces envuelve el HTML en ```html … ``` a pesar del contrato.
   html = html.replace(/^```(?:html)?\s*/i, "").replace(/```\s*$/i, "").trim();
 
-  const caption = sectionBetween(raw, M.caption, [M.hashtags, M.html]);
-  const hashtagsRaw = sectionBetween(raw, M.hashtags, [M.html, M.caption]);
+  const caption = sectionBetween(raw, M.caption, [M.hashtags, M.html, M.duration]);
+  const hashtagsRaw = sectionBetween(raw, M.hashtags, [M.html, M.caption, M.duration]);
   const hashtags = hashtagsRaw
     .split(/[,\s]+/)
     .map((h) => h.replace(/^#/, "").trim())
     .filter(Boolean);
 
-  return { html, caption, hashtags };
+  const durationRaw = sectionBetween(raw, M.duration, [M.html, M.caption, M.hashtags]);
+  const durationMatch = durationRaw.match(/\d+/);
+  const durationSeconds = durationMatch ? parseInt(durationMatch[0], 10) : null;
+
+  return { html, caption, hashtags, durationSeconds };
 }
 
 // ── Validación del contrato ────────────────────────────────────
@@ -148,12 +170,26 @@ export type FallbackSpec = {
   businessName: string;
 };
 
+// Íconos line-art (SVG inline, sin recursos externos) para darle "imagen" a cada slide sin
+// depender de fotos remotas que el render offline no podría bajar. Se rota por slide.
+const ICONS: string[] = [
+  '<polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/>', // crecimiento
+  '<path d="M20 6 9 17l-5-5"/>', // check
+  '<path d="M21 11.5a8.5 8.5 0 0 1-12.3 7.6L3 21l1.9-5.7A8.5 8.5 0 1 1 21 11.5z"/>', // chat
+  '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 16 14"/>', // reloj
+  '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>', // destello
+];
+
+function iconSvg(i: number, color: string): string {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[i % ICONS.length]}</svg>`;
+}
+
 /**
- * Composición de respaldo: un slideshow vertical con tema de color, glow animado, y texto
- * que entra con easing real (no fade plano). Cumple el contrato de HyperFrames al pie, así
- * que si el LLM falla, esto SIEMPRE renderiza.
+ * Composición de respaldo: un slideshow vertical con tema de color, textura de puntos, un
+ * ícono SVG por slide, glow animado, y texto que entra con easing real (no fade plano).
+ * Cumple el contrato de HyperFrames al pie, así que si el LLM falla, esto SIEMPRE renderiza.
  */
-export function buildFallbackVideoComposition(spec: FallbackSpec, durationSeconds = 12): string {
+export function buildFallbackVideoComposition(spec: FallbackSpec, durationSeconds = DEFAULT_COMPOSITION_DURATION_S): string {
   const t = THEMES[stableIndex(spec.keyMessage || spec.businessName, THEMES.length)];
   const { width: W, height: H } = VIDEO_DIMENSIONS;
 
@@ -171,6 +207,7 @@ export function buildFallbackVideoComposition(spec: FallbackSpec, durationSecond
       (s, i) => `
     <div id="s${i}" class="clip" data-start="${(i * per).toFixed(2)}" data-duration="${per.toFixed(2)}" data-track-index="2"
          style="display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:130px 100px;z-index:10">
+      <div class="icon">${iconSvg(i, t.accent)}</div>
       ${s.kicker ? `<div class="kicker">${escapeHtml(s.kicker)}</div>` : ""}
       <div class="headline">${escapeHtml(s.text)}</div>
       <div class="bar"></div>
@@ -184,12 +221,13 @@ export function buildFallbackVideoComposition(spec: FallbackSpec, durationSecond
       // El tween del kicker solo si el slide tiene kicker: emitirlo igual hace que GSAP
       // avise "target not found" y ensucia el log (además de no hacer nada).
       const kickerTween = s.kicker
-        ? `tl.fromTo("#s${i} .kicker",{opacity:0,y:40},{opacity:1,y:0,duration:0.6,ease:"power3.out"},${(t0 + 0.1).toFixed(2)});`
+        ? `tl.fromTo("#s${i} .kicker",{opacity:0,y:40},{opacity:1,y:0,duration:0.6,ease:"power3.out"},${(t0 + 0.25).toFixed(2)});`
         : "";
       return `
+      tl.fromTo("#s${i} .icon",{opacity:0,scale:0.5,rotate:-12},{opacity:1,scale:1,rotate:0,duration:0.7,ease:"back.out(1.7)"},${(t0 + 0.1).toFixed(2)});
       ${kickerTween}
-      tl.fromTo("#s${i} .headline",{opacity:0,y:60},{opacity:1,y:0,duration:0.8,ease:"power3.out"},${(t0 + 0.3).toFixed(2)});
-      tl.fromTo("#s${i} .bar",{scaleX:0},{scaleX:1,duration:0.7,ease:"power2.out"},${(t0 + 0.5).toFixed(2)});
+      tl.fromTo("#s${i} .headline",{opacity:0,y:60},{opacity:1,y:0,duration:0.8,ease:"power3.out"},${(t0 + 0.4).toFixed(2)});
+      tl.fromTo("#s${i} .bar",{scaleX:0},{scaleX:1,duration:0.7,ease:"power2.out"},${(t0 + 0.6).toFixed(2)});
       tl.to("#s${i}",{opacity:0,duration:0.4,ease:"power1.in"},${(t0 + per - 0.4).toFixed(2)});`;
     })
     .join("\n");
@@ -203,9 +241,15 @@ export function buildFallbackVideoComposition(spec: FallbackSpec, durationSecond
   html,body{width:${W}px;height:${H}px;overflow:hidden;background:${t.c}}
   #stage{position:relative;width:${W}px;height:${H}px;overflow:hidden}
   #bg{position:absolute;inset:-10%;background:linear-gradient(135deg,${t.a} 0%,${t.b} 50%,${t.c} 100%)}
+  /* Textura de puntos para que el fondo no sea un color plano. */
+  #dots{position:absolute;inset:0;opacity:0.5;
+        background-image:radial-gradient(rgba(255,255,255,0.14) 3px,transparent 3px);
+        background-size:60px 60px}
   #glow{position:absolute;width:900px;height:900px;border-radius:50%;top:-200px;right:-200px;
         background:radial-gradient(circle,rgba(255,255,255,0.22),transparent 65%)}
   .clip{position:absolute;inset:0;visibility:hidden}
+  .icon{width:150px;height:150px;margin-bottom:48px}
+  .icon svg{width:100%;height:100%}
   .kicker{font-size:34px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${t.accent};margin-bottom:26px}
   .headline{font-size:88px;font-weight:900;line-height:1.1;color:${t.ink};text-shadow:0 8px 30px rgba(0,0,0,.35)}
   .bar{width:170px;height:10px;border-radius:5px;background:${t.accent};margin-top:42px;transform-origin:left center}
@@ -213,6 +257,7 @@ export function buildFallbackVideoComposition(spec: FallbackSpec, durationSecond
 <body>
   <div id="stage">
     <div id="bg"></div>
+    <div id="dots"></div>
     <div id="glow"></div>
     ${slideDivs}
   </div>

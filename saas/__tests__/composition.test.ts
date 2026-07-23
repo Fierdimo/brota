@@ -5,6 +5,8 @@ import {
   ensureAudioElement,
   buildFallbackVideoComposition,
   buildFallbackImageCard,
+  clampDuration,
+  DEFAULT_COMPOSITION_DURATION_S,
 } from "@/lib/video-providers/composition";
 
 const SPEC = {
@@ -16,10 +18,11 @@ const SPEC = {
 };
 
 describe("parseCompositionOutput", () => {
-  it("separa html/caption/hashtags por marcadores y limpia el fence ```html", () => {
-    const raw = `intro\n===HTML===\n\`\`\`html\n<!doctype html><html></html>\n\`\`\`\n===CAPTION===\nMirá esto 👇\n===HASHTAGS===\n#uno, dos , #tres`;
+  it("separa html/duration/caption/hashtags por marcadores y limpia el fence ```html", () => {
+    const raw = `intro\n===HTML===\n\`\`\`html\n<!doctype html><html></html>\n\`\`\`\n===DURATION===\n14\n===CAPTION===\nMirá esto 👇\n===HASHTAGS===\n#uno, dos , #tres`;
     const p = parseCompositionOutput(raw);
     expect(p.html).toBe("<!doctype html><html></html>");
+    expect(p.durationSeconds).toBe(14);
     expect(p.caption).toBe("Mirá esto 👇");
     expect(p.hashtags).toEqual(["uno", "dos", "tres"]);
   });
@@ -28,6 +31,17 @@ describe("parseCompositionOutput", () => {
     const p = parseCompositionOutput("el modelo se mandó un texto suelto");
     expect(p.html).toBe("");
     expect(p.hashtags).toEqual([]);
+    expect(p.durationSeconds).toBeNull();
+  });
+});
+
+describe("clampDuration", () => {
+  it("acota al rango [8,25] y default si falta", () => {
+    expect(clampDuration(14)).toBe(14);
+    expect(clampDuration(3)).toBe(8);
+    expect(clampDuration(999)).toBe(25);
+    expect(clampDuration(null)).toBe(DEFAULT_COMPOSITION_DURATION_S);
+    expect(clampDuration(undefined)).toBe(DEFAULT_COMPOSITION_DURATION_S);
   });
 });
 

@@ -228,17 +228,28 @@ Reglas OBLIGATORIAS del motor (si faltan, no renderiza):
 4. Poné data-start (segundo en que aparece) y data-duration (cuánto dura) en cada .clip, y data-track-index (entero, mayor = más al frente).
 5. Creá UNA timeline pausada y registrala así (la clave DEBE ser "promo"):
    var tl = gsap.timeline({paused:true}); ... window.__timelines = window.__timelines || {}; window.__timelines["promo"] = tl;
-6. Animá SOLO propiedades visuales (opacity, transform, color) con la timeline. Duración total 8–15 segundos.
+6. Animá SOLO propiedades visuales (opacity, transform, color) con la timeline.
 7. Prohibido cualquier recurso remoto (imágenes, fuentes, videos por http). Solo CSS y ./gsap.min.js. Usá gradientes/formas CSS y fuentes del sistema (Arial/Helvetica).
 
-Consejos de calidad (no obligatorios): entradas con easing (power3.out), texto que entra con
-translateY+scale y no solo fade, un fondo con movimiento sutil (Ken Burns/zoom lento), un
-color de acento, jerarquía tipográfica (kicker chico + titular grande).
+DURACIÓN — muy importante:
+- Elegí una duración total de 10 a 18 segundos y declála en el bloque ===DURATION=== (solo el número, en segundos).
+- Tu timeline (las animaciones) tiene que cubrir EXACTAMENTE esa duración de punta a punta.
+  El último elemento debe seguir en pantalla hasta el final: NO dejes segundos finales vacíos
+  (un video que dura 15s con el texto terminando en el 8 se ve roto).
 
-Devolvé EXACTAMENTE estos tres bloques, en este orden, con estos marcadores literales:
+Enriquecé lo visual (que no sea solo texto sobre un color):
+- Incluí gráficos SVG INLINE (íconos line-art, formas, ilustraciones simples) relacionados con
+  el mensaje — el SVG va dentro del HTML, no es un recurso remoto, así que sí se puede.
+- Animalos junto con el texto (que entren con scale/rotación/trazo).
+- Usá easing real (power3.out, back.out), un color de acento, textura de fondo (patrón de
+  puntos/líneas con CSS), y jerarquía tipográfica (kicker chico + titular grande).
+
+Devolvé EXACTAMENTE estos cuatro bloques, en este orden, con estos marcadores literales:
 
 ===HTML===
 <!doctype html> ... </html>   (el documento completo)
+===DURATION===
+14
 ===CAPTION===
 caption corto para el pie del video, con gancho y CTA
 ===HASHTAGS===

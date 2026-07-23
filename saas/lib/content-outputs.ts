@@ -19,6 +19,8 @@ import {
   ensureAudioElement,
   buildFallbackVideoComposition,
   buildFallbackImageCard,
+  clampDuration,
+  DEFAULT_COMPOSITION_DURATION_S,
   IMAGE_DIMENSIONS,
   type FallbackSpec,
 } from "@/lib/video-providers/composition";
@@ -200,6 +202,10 @@ export async function generateOutput(params: {
   let caption: string | null = null;
   let hashtags: string[] = [];
   let compositionHtml: string | null = null;
+  // Duración del video de composición. El audio se inyecta con ESTA duración para que dure
+  // lo mismo que la parte visual (si no, HyperFrames estira el video al largo del audio y
+  // quedan segundos finales sin texto). El fallback usa su duración fija; el LLM la declara.
+  let compositionDuration = DEFAULT_COMPOSITION_DURATION_S;
 
   if (isComposition) {
     const fallbackSpec: FallbackSpec = {
@@ -215,6 +221,7 @@ export async function generateOutput(params: {
       compositionHtml = parsed.html;
       caption = parsed.caption || null;
       hashtags = parsed.hashtags.length ? parsed.hashtags : draft.hashtags;
+      compositionDuration = clampDuration(parsed.durationSeconds);
     } else {
       console.error(`[content-outputs] Composición ${format} inválida, usando fallback:`, check.errors.join("; "));
       compositionHtml = isTemplateVideo
@@ -286,8 +293,10 @@ export async function generateOutput(params: {
         ? params.audioMood
         : suggestAudioMood(typeof agent.config.business_type === "string" ? agent.config.business_type : "");
     // El elemento <audio src="./audio.mp3"> se inserta ahora, con el mood ya resuelto, para
-    // que el worker solo tenga que copiar la pista al projectDir y renderizar.
-    compositionHtml = ensureAudioElement(compositionHtml!, DEFAULT_VIDEO_DURATION_S);
+    // que el worker solo tenga que copiar la pista al projectDir y renderizar. La duración
+    // del audio = la de la parte visual, para que el video no quede estirado con un final
+    // sin texto.
+    compositionHtml = ensureAudioElement(compositionHtml!, compositionDuration);
   } else if (isTemplateImage) {
     // El screenshot se movió al worker (pollImageGenerations) para no lanzar Chromium ni
     // consumir CPU en el proceso web que sirve las páginas. Se marca generating; el worker
@@ -313,7 +322,7 @@ export async function generateOutput(params: {
       provider_job_id: providerJobId,
       image_url: imageUrl,
       audio_mood: audioMood,
-      video_duration_s: isExternalVideo || isTemplateVideo ? duration : null,
+      video_duration_s: isTemplateVideo ? compositionDuration : isExternalVideo ? duration : null,
       video_credits_cost: isExternalVideo || isTemplateVideo ? videoCreditsCharged : null,
       scheduled_for: scheduledFor || null,
       status: outputStatus,
