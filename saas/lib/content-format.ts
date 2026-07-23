@@ -164,24 +164,16 @@ Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estruct
   }
 
   if (format === "template_image") {
-    return `${context}## Formato de salida para ${label} (imagen con texto)
-
-El entregable es el TEXTO que va a ir superpuesto sobre una imagen generada
-automáticamente (fondo con degradé de marca, sin foto real) — no un post largo ni un
-guion. Tiene que ser corto y legible a simple vista, como un cartel.
-
-1. headline: la idea central en máximo 8 palabras. Es lo más grande en la imagen.
-2. subtext: una línea de apoyo, máximo 15 palabras (o "" si el headline alcanza solo).
-3. hashtags: 2 a 4 hashtags relevantes.
-
-Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estructura exacta:
-{
-  "headline": "...",
-  "subtext": "...",
-  "hashtags": ["hashtag1", "hashtag2"]
-}`;
+    return `${context}${buildImageCardInstructions(label)}`;
   }
 
+  if (format === "template_video") {
+    return `${context}${buildVideoCompositionInstructions(label)}`;
+  }
+
+  // video_script / avatar_video / generative_clip: siguen pidiendo un GUION (no una
+  // composición). template_video se separó arriba porque ahora se renderiza self-hosted a
+  // partir de una composición HTML que escribe el propio modelo, no de este guion.
   return `${context}## Formato de salida para ${label} (guion de video)
 
 Esta plataforma es de video, no de texto. Vos sos un modelo de lenguaje: NO podés
@@ -206,4 +198,93 @@ Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estruct
   "caption": "caption corto para el pie del video, con gancho y llamado a la acción",
   "hashtags": ["hashtag1", "hashtag2"]
 }`;
+}
+
+// ── Contratos de composición (el modelo escribe el HTML/CSS que se renderiza) ──────
+// template_video y template_image dejaron de pedir un JSON de texto: ahora el modelo
+// —kimi-k2.6, un modelo de razonamiento— escribe directamente la pieza como HTML/CSS
+// (+ GSAP en el caso del video). Así cada pieza puede tener su propio color, layout y
+// motion en vez del slideshow de un solo color que hacía el renderer viejo. El parseo,
+// la validación y el fallback viven en lib/video-providers/composition.ts.
+
+/**
+ * El diseño del video (tipografía grande, contraste, animación, foto de fondo) lo arma el
+ * SISTEMA. El modelo solo aporta el CONTENIDO por marcadores — así garantizamos que el texto
+ * sea grande y legible y la paleta consistente, en vez de depender de que el modelo escriba
+ * buen HTML (que salía con texto diminuto y colores raros).
+ */
+export function buildVideoCompositionInstructions(label: string): string {
+  return `## Formato de salida para ${label} (VIDEO vertical corto)
+
+Sos un COPYWRITER de publicidad para redes. El diseño lo armamos NOSOTROS (texto grande, foto,
+animación) — vos aportás el CONTENIDO, y tiene que ser copy que VENDA y frene el scroll, no
+descripciones neutras.
+
+Reglas del copy (esto es lo importante):
+- El PRIMER slide es el HOOK: tiene que parar el pulgar en 1 segundo. Usá una de estas armas:
+  un dolor concreto ("¿Cansado de perder horas con el SAT?"), una pregunta que pica la curiosidad,
+  una promesa fuerte, un número/dato ("Ahorrá 12 horas al mes"), o algo contraintuitivo.
+- Hablá de TÚ/VOS, directo al cliente. Vendé el BENEFICIO (lo que la persona GANA o deja de sufrir),
+  no la característica. Mal: "Todo digital". Bien: "Sin filas, sin papeleo, desde tu celular".
+- Concreto y con emoción. Nada de frases corporativas genéricas y aburridas ("calidad garantizada",
+  "los mejores del mercado", "todo digital"). Específico > genérico.
+- El ÚLTIMO slide es un CTA con empujón (urgencia, facilidad o algo gratis): "Agendá gratis hoy —
+  quedan pocos cupos".
+- Cada línea CORTA y con punch (máx ~7-8 palabras), pero que digan algo. Podés usar 1 emoji si suma.
+
+Devolvé EXACTAMENTE estos bloques, con estos marcadores literales:
+
+===SLIDES===
+(3 a 5 líneas — una frase punchy por línea, arrancando por el hook y cerrando con el CTA. Sin numerar.)
+===PHOTO_QUERY===
+(2 a 4 palabras EN ESPAÑOL de la foto de fondo ideal, ej: "oficina contable", "gente entrenando gimnasio")
+===DURATION===
+(un número de 10 a 18 — segundos totales, acorde a la cantidad de slides)
+===CAPTION===
+(caption para el pie, con gancho y CTA)
+===HASHTAGS===
+(2 a 4 hashtags, separados por coma)
+
+Ejemplo (fijate el tono, no copies el contenido):
+===SLIDES===
+¿La declaración de renta te quita el sueño?
+Nosotros la hacemos por vos 😌
+Sin filas, sin papeleo, desde el celular
+Lista en 24 horas o menos
+Agendá gratis hoy — cupos limitados
+===PHOTO_QUERY===
+oficina contable moderna
+===DURATION===
+15
+===CAPTION===
+Dejá de pelear con los impuestos 👇 Primera consulta gratis.
+===HASHTAGS===
+contabilidad, pymes, impuestos`;
+}
+
+export function buildImageCardInstructions(label: string): string {
+  return `## Formato de salida para ${label} (IMAGEN / placa)
+
+La tarjeta la DISEÑAMOS NOSOTROS (fondo, tipografía grande, colores). Vos solo aportás el texto.
+
+Devolvé EXACTAMENTE estos bloques, con estos marcadores literales:
+
+===HEADLINE===
+(la idea central, máximo ~8 palabras — es lo más grande de la placa)
+===SUBTEXT===
+(una línea de apoyo, máximo ~15 palabras, o dejalo vacío si el headline alcanza)
+===CAPTION===
+(caption/línea para el pie, puede ir vacía)
+===HASHTAGS===
+(2 a 4 hashtags, separados por coma)
+
+Ejemplo:
+===HEADLINE===
+Abrimos los sábados
+===SUBTEXT===
+Reservá tu turno online en 1 minuto
+===CAPTION===
+Ahora también sábados 🎉
+===HASHTAGS===
+turnos, salud`;
 }

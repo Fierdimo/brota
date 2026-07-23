@@ -59,8 +59,8 @@ describe("buildContentFormatInstructions", () => {
     expect(buildContentFormatInstructions("twitter", "post")).toMatch(/280 caracteres/);
   });
 
-  it("video_script/avatar_video/generative_clip/template_video piden el MISMO guion (hook+scenes+caption)", () => {
-    for (const format of ["video_script", "avatar_video", "generative_clip", "template_video"] as const) {
+  it("video_script/avatar_video/generative_clip piden el MISMO guion (hook+scenes+caption)", () => {
+    for (const format of ["video_script", "avatar_video", "generative_clip"] as const) {
       const block = buildContentFormatInstructions("tiktok", format);
       expect(block).toContain('"hook"');
       expect(block).toContain('"scenes"');
@@ -69,12 +69,21 @@ describe("buildContentFormatInstructions", () => {
     }
   });
 
-  it("template_image: pide JSON con headline/subtext, sin mencionar escenas ni video", () => {
+  it("template_video: pide CONTENIDO estructurado (slides/foto), no HTML", () => {
+    const block = buildContentFormatInstructions("tiktok", "template_video");
+    expect(block).toContain("===SLIDES===");
+    expect(block).toContain("===PHOTO_QUERY===");
+    expect(block).toContain("===DURATION===");
+    expect(block).not.toContain("===HTML===");
+    expect(block).not.toContain('"scenes"');
+  });
+
+  it("template_image: pide headline/subtext estructurado, sin HTML ni escenas", () => {
     const block = buildContentFormatInstructions("linkedin", "template_image");
-    expect(block).toContain('"headline"');
-    expect(block).toContain('"subtext"');
+    expect(block).toContain("===HEADLINE===");
+    expect(block).toContain("===SUBTEXT===");
+    expect(block).not.toContain("===HTML===");
     expect(block).not.toContain("scenes");
-    expect(block).not.toMatch(/NO podés\s+generar un video/);
   });
 
   it("sin libreto (2 argumentos) no antepone ningún bloque de contexto", () => {

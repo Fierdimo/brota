@@ -1,23 +1,33 @@
 import { randomUUID } from "node:crypto";
 import { claimTurnJob, markDone, markFailed, reapStaleJobs } from "@/lib/queue/turnJobs";
 import { processTurnJob } from "@/lib/queue/processTurn";
-import { pollVideoGenerations } from "@/lib/content-outputs";
+import { pollVideoGenerations, pollImageGenerations } from "@/lib/content-outputs";
 
-// Proceso persistente separado del server web (`next start`). Reemplaza el
-// procesamiento síncrono de runAgent dentro del request del webhook: el webhook solo
-// encola en `turn_jobs` y responde de inmediato; este loop reclama jobs a un ritmo
-// controlado (WORKER_CONCURRENCY) para no saturar el LLM ni Postgres cuando llegan
-// muchos eventos a la vez. Se corre con `npm run worker` (tsx, sin build step).
+// Proceso persistente, SEPARADO del server web (`next start`) y pensado para correr en su
+// propia instancia/VPS. Reemplaza el procesamiento síncrono de runAgent dentro del request
+// del webhook: el webhook solo encola en `turn_jobs` y responde de inmediato; este loop
+// reclama jobs a un ritmo controlado (WORKER_CONCURRENCY) para no saturar el LLM ni Postgres.
 //
-// También hace polling de generaciones de video en curso (Content Agent → HeyGen/Kling):
-// esos jobs tardan minutos, no segundos, así que no encajan en el loop de turn_jobs
-// (pensado para turnos de chat) — un segundo intervalo, más espaciado, alcanza.
+// Por qué vive en su propia carpeta (../worker) y no en saas/: el render de video
+// (HyperFrames: Puppeteer + ffmpeg) satura todos los cores durante ~2 min. Si comparte host
+// con Next, le roba CPU y las páginas se traban. Separándolo se puede desplegar y escalar el
+// worker aparte del web. Reusa el código de saas/lib vía el alias `@/` (ver tsconfig.json),
+// así no se duplica la lógica del agente.
+//
+// Tres cadencias distintas según el costo del trabajo:
+//  - turn_jobs (chat): loop apretado por slot, ~1.5s — respuestas de WhatsApp/Telegram.
+//  - imágenes (template_image): ~4s — un screenshot tarda 1-2s, no debe esperar detrás de un video.
+//  - videos (template_video/HeyGen/Kling): ~20s — tardan minutos, no tiene sentido pollear rápido.
 
 const WORKER_ID = `worker-${process.pid}-${randomUUID().slice(0, 8)}`;
 const CONCURRENCY = Number(process.env.WORKER_CONCURRENCY) || 5;
 const POLL_INTERVAL_MS = 1_500;
 const REAP_INTERVAL_MS = 5 * 60_000;
-const VIDEO_POLL_INTERVAL_MS = 20_000;
+// 6s (no 20s): un render tarda minutos, pero el poll rápido hace que el worker AGARRE la
+// fila pronto y marque "iniciando" (render_progress=0), así la UI muestra que arrancó sin
+// esperar. El guard anti-solape evita que se pisen mientras uno está en curso.
+const VIDEO_POLL_INTERVAL_MS = 6_000;
+const IMAGE_POLL_INTERVAL_MS = 4_000;
 
 let shuttingDown = false;
 
@@ -57,6 +67,10 @@ async function main(): Promise<void> {
     pollVideoGenerations().catch((err) => console.error("[worker] Error en poll de video:", err));
   }, VIDEO_POLL_INTERVAL_MS);
 
+  const imagePoll = setInterval(() => {
+    pollImageGenerations().catch((err) => console.error("[worker] Error en poll de imagen:", err));
+  }, IMAGE_POLL_INTERVAL_MS);
+
   const slots = Array.from({ length: CONCURRENCY }, (_, i) => runSlot(i));
 
   const shutdown = (signal: string) => {
@@ -65,6 +79,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     clearInterval(reaper);
     clearInterval(videoPoll);
+    clearInterval(imagePoll);
   };
 
   process.on("SIGTERM", () => shutdown("SIGTERM"));

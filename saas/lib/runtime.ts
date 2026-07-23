@@ -104,7 +104,21 @@ const MODEL_COSTS: Record<string, { input: number; output: number }> = {
   "moonshot-v1-32k": { input: 0.24, output: 0.24 },
   "moonshot-v1-128k": { input: 0.48, output: 0.48 },
   "kimi-latest": { input: 0.12, output: 0.12 },
+  // kimi-k2.6: modelo de razonamiento (mismo que usa OCR). Se usa para generar las
+  // composiciones HTML/CSS+GSAP de template_video/template_image. Precio alineado a los
+  // otros kimi; solo afecta la precisión del costo de PRUEBAS (el cobro real va por
+  // buckets de CREDIT_COSTS según tokens), no el cobro productivo.
+  "kimi-k2.6": { input: 0.15, output: 0.15 },
 };
+
+// Generación de composición: el modelo escribe el HTML/CSS+GSAP de la pieza (salida larga,
+// varios miles de tokens). Se usa moonshot-v1-32k (rápido, ~20s y HTML válido) en vez del
+// moonshot-v1-8k del agente — 32k de contexto para el prompt largo + la salida grande.
+// NO se usa kimi-k2.6: es un modelo de razonamiento lentísimo (~34s por 100 palabras → 2-3
+// min por composición), inservible para esto. El tope de tokens alto es por el largo del HTML.
+const COMPOSITION_MODEL = "moonshot-v1-32k";
+const COMPOSITION_MAX_TOKENS = 8192;
+const COMPOSITION_FORMATS = new Set(["template_video", "template_image"]);
 
 /** Costo exacto en centavos (con decimales). El cobro de pruebas depende de esta precisión. */
 function calculateCostCents(model: string, inputTokens: number, outputTokens: number): number {
@@ -235,6 +249,10 @@ export async function runAgent(
 
   // 2. Renderizar template con variables
   let systemPrompt = renderTemplate(prompt.system_prompt, vars);
+
+  // Overrides por turno (los setea el bloque de Content para composición).
+  let modelOverride: string | undefined;
+  let maxTokensOverride: number | undefined;
   const userPrompt = userMessage || (prompt.user_prompt_template
     ? renderTemplate(prompt.user_prompt_template, vars)
     : "");
@@ -277,6 +295,12 @@ export async function runAgent(
       systemPrompt,
       buildContentFormatInstructions(vars.platform, vars.format, draftContext)
     );
+    // template_video/template_image: el modelo escribe HTML/CSS+GSAP → subir a un modelo
+    // de razonamiento con tope de tokens alto solo para este turno.
+    if (COMPOSITION_FORMATS.has(vars.format)) {
+      modelOverride = COMPOSITION_MODEL;
+      maxTokensOverride = COMPOSITION_MAX_TOKENS;
+    }
   }
 
   // 2b3. LeadGen: continuar la conversación de contacto saliente (ver
@@ -454,9 +478,10 @@ export async function runAgent(
 
   try {
     // 5. Llamada a LLM (limitar tokens en test)
-    const maxTokens = isTest ? Math.min(prompt.max_tokens, TEST_MAX_TOKENS) : prompt.max_tokens;
+    const baseMaxTokens = maxTokensOverride ?? prompt.max_tokens;
+    const maxTokens = isTest ? Math.min(baseMaxTokens, TEST_MAX_TOKENS) : baseMaxTokens;
     const response = await callLLM({
-      model: prompt.model,
+      model: modelOverride ?? prompt.model,
       system: systemPrompt,
       user: userPrompt,
       history,

@@ -52,6 +52,7 @@ type ContentOutput = {
   video_url: string | null;
   image_url: string | null;
   audio_mood: AudioMood | null;
+  render_progress: number | null;
   video_error: string | null;
   status: ContentOutputStatus;
   created_at: string;
@@ -112,9 +113,42 @@ export function OutputCard({ output, onUpdate, onDelete }: {
       </div>
 
       {output.status === "generating" && (
-        <p className="muted" style={{ fontSize: 12 }}>
-          Generando video, puede tardar unos minutos. Esta lista se actualiza sola.
-        </p>
+        <div style={{ marginBottom: 8 }}>
+          {/* Tres estados distintos: null = en cola (esperando al worker), 0 = el worker lo
+              agarró y arrancó, >0 = renderizando con % real. */}
+          {(() => {
+            const p = output.render_progress;
+            const started = p != null;
+            const rendering = p != null && p > 0;
+            return (
+              <>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    {rendering ? "Renderizando video…" : started ? "Iniciando render…" : "En cola…"}
+                  </span>
+                  {rendering && <span style={{ fontSize: 12, fontWeight: 600, color: "var(--warn)" }}>{p}%</span>}
+                </div>
+                <div style={{ height: 6, borderRadius: 3, background: "var(--surface-2)", overflow: "hidden" }}>
+                  <div
+                    style={{
+                      height: "100%",
+                      borderRadius: 3,
+                      background: "var(--warn)",
+                      width: rendering ? `${p}%` : "30%",
+                      opacity: rendering ? 1 : 0.5,
+                      transition: "width 0.6s ease",
+                      animation: rendering ? "none" : "hf-pulse 1.2s ease-in-out infinite",
+                    }}
+                  />
+                </div>
+              </>
+            );
+          })()}
+          <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+            Puede tardar unos minutos. Esta lista se actualiza sola.
+          </p>
+          <style>{`@keyframes hf-pulse { 0%,100% { opacity: 0.3 } 50% { opacity: 0.6 } }`}</style>
+        </div>
       )}
 
       {output.audio_mood && (
@@ -259,7 +293,13 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
   const [pendingPlatform, setPendingPlatform] = useState<ContentPlatform | "">("");
   const [pendingFormat, setPendingFormat] = useState<ContentOutputFormat | "">("");
   const [pendingAudioMood, setPendingAudioMood] = useState<AudioMood | "auto">("auto");
-  const [outputResults, setOutputResults] = useState<Record<number, { status: "pending" | "done" | "error"; message?: string }>>({});
+  // 'generating' = la fila se creó pero el video se sigue renderizando en el worker; se
+  // consulta su progreso hasta que pase a done/error. post/imagen resuelven directo a done.
+  // progress: null = en cola (el worker todavía no la agarró), 0 = arrancó el render,
+  // >0 = renderizando con % real.
+  const [outputResults, setOutputResults] = useState<
+    Record<number, { status: "pending" | "generating" | "done" | "error"; message?: string; outputId?: string; progress?: number | null }>
+  >({});
 
   async function handleGenerateDraft() {
     if (!objective.trim()) return;
@@ -388,6 +428,13 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
           const data = await res.json();
           if (!res.ok) {
             setOutputResults((prev) => ({ ...prev, [idx]: { status: "error", message: data.error } }));
+          } else if (data.output?.status === "generating") {
+            // Video: la fila existe pero el render sigue en el worker → seguir el progreso.
+            // progress arranca en null (en cola) hasta que el worker la agarre.
+            setOutputResults((prev) => ({
+              ...prev,
+              [idx]: { status: "generating", outputId: data.output.id, progress: data.output.render_progress ?? null },
+            }));
           } else {
             setOutputResults((prev) => ({ ...prev, [idx]: { status: "done" } }));
           }
@@ -397,6 +444,38 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
       })
     );
   }
+
+  // Mientras haya salidas de video renderizándose, refrescar su progreso desde el server.
+  // Es el mismo dato que muestra OutputCard, pero acá —en el paso 4— es donde el usuario
+  // está mirando justo después de darle a "Generar".
+  useEffect(() => {
+    const generating = Object.values(outputResults).some((r) => r?.status === "generating");
+    if (!generating || !draft) return;
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/agents/${agentId}/content-outputs?draft_id=${draft.id}`);
+        const data = await res.json();
+        const byId = new Map<string, ContentOutput>((data.outputs || []).map((o: ContentOutput) => [o.id, o]));
+        setOutputResults((prev) => {
+          const next = { ...prev };
+          for (const [k, r] of Object.entries(prev)) {
+            if (r?.status !== "generating" || !r.outputId) continue;
+            const row = byId.get(r.outputId);
+            if (!row) continue;
+            if (row.status === "generating") {
+              next[Number(k)] = { ...r, progress: row.render_progress ?? r.progress ?? null };
+            } else if (row.status === "failed") {
+              next[Number(k)] = { status: "error", message: row.video_error || "Falló el render" };
+            } else {
+              next[Number(k)] = { status: "done" };
+            }
+          }
+          return next;
+        });
+      } catch { /* reintenta en el próximo tick */ }
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [outputResults, agentId, draft]);
 
   return (
     <div style={{ padding: 16, background: "var(--surface-2)", borderRadius: 8, border: "1px solid var(--line)", marginBottom: 20 }}>
@@ -607,15 +686,49 @@ export function ContentWizard({ agentId, platforms, initialDraft, initialStep, o
         <div style={{ display: "grid", gap: 8 }}>
           {selections.map((sel, i) => {
             const result = outputResults[i];
+            const st = result?.status ?? "pending";
+            const p = result?.progress; // null = en cola, 0 = arrancó, >0 = renderizando
+            const started = p != null;
+            const rendering = p != null && p > 0;
             return (
-              <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "8px 12px", background: "var(--surface-3)", borderRadius: 6, fontSize: 12 }}>
-                <span>{CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}</span>
-                <span style={{ color: result?.status === "done" ? "var(--success)" : result?.status === "error" ? "var(--danger)" : "var(--warn)" }}>
-                  {result?.status === "done" ? "Generado" : result?.status === "error" ? (result.message || "Error") : "Generando..."}
-                </span>
+              <div key={i} style={{ padding: "8px 12px", background: "var(--surface-3)", borderRadius: 6, fontSize: 12 }}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>{CONTENT_PLATFORM_LABEL[sel.platform]} · {CONTENT_FORMAT_LABEL[sel.format]}</span>
+                  <span style={{ color: st === "done" ? "var(--success)" : st === "error" ? "var(--danger)" : "var(--warn)" }}>
+                    {st === "done"
+                      ? "Generado"
+                      : st === "error"
+                      ? (result?.message || "Error")
+                      : st === "generating"
+                      ? (rendering ? `Renderizando ${p}%` : started ? "Iniciando render…" : "En cola…")
+                      : "Generando..."}
+                  </span>
+                </div>
+                {st === "generating" && (
+                  <div style={{ height: 6, borderRadius: 3, background: "var(--surface-2)", overflow: "hidden", marginTop: 6 }}>
+                    <div
+                      style={{
+                        height: "100%",
+                        borderRadius: 3,
+                        background: "var(--warn)",
+                        width: rendering ? `${p}%` : "30%",
+                        opacity: rendering ? 1 : 0.5,
+                        transition: "width 0.6s ease",
+                        animation: rendering ? "none" : "hf-pulse 1.2s ease-in-out infinite",
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             );
           })}
+          {Object.values(outputResults).some((r) => r?.status === "generating") && (
+            <p className="muted" style={{ fontSize: 11 }}>
+              El video se está renderizando (puede tardar unos minutos). Podés cerrar esta ventana: lo vas a
+              encontrar en “Ver salidas”, se termina solo.
+            </p>
+          )}
+          <style>{`@keyframes hf-pulse { 0%,100% { opacity: 0.3 } 50% { opacity: 0.6 } }`}</style>
           <button className="btn" onClick={onDone} style={{ justifySelf: "start", marginTop: 8 }}>Listo</button>
         </div>
       )}
