@@ -87,15 +87,13 @@ export function PromptTab({ agentId, agentType, config, onConfigChange }: {
       { key: "welcome_message", label: "Mensaje de bienvenida", placeholder: "¡Hola! ¿En qué puedo ayudarte?" },
     ],
     // topics/platforms (content) y focus_areas/competitors (research) NO van acá: son
-    // arrays y ya los maneja la tab "Configuración" (ContentConfig/ResearchConfig) con
+    // arrays y ya los maneja la tab "Configuración" (ContentConfig) con
     // el editor correcto. Tenerlos duplicados acá como texto plano hacía que las dos tabs
     // pisaran la misma clave de config con tipos distintos (string vs. string[]).
     // tone NO va acá: lo maneja ContentConfig con un select. Tenerlo en los dos
     // lados daba dos controles para la misma clave en la misma pantalla, y el
     // input de texto libre podía escribir un valor que el select no ofrece.
     content: [],
-    research: [],
-    invoice: [],
   };
 
   const allFields = [...VAR_FIELDS, ...EXTRA_FIELDS[agentType]];
@@ -164,7 +162,7 @@ export function PromptTab({ agentId, agentType, config, onConfigChange }: {
       </div>
 
       {/* User prompt template (solo para algunos tipos) */}
-      {(agentType === "content" || agentType === "research") && (
+      {agentType === "content" && (
         <div style={{ marginBottom: 20 }}>
           <label style={{ display: "block", fontSize: 13, marginBottom: 4, fontWeight: 600 }}>Template del mensaje del usuario</label>
           <p className="muted" style={{ fontSize: 12, marginBottom: 8 }}>

@@ -27,80 +27,38 @@ const AGENT_FEATURES: Record<AgentType, string[]> = {
     "Multi-plataforma",
     "Calendario de contenido",
   ],
-  research: [
-    "Análisis de competencia",
-    "Reportes de mercado",
-    "Tendencias del sector",
-    "Oportunidades de negocio",
-  ],
-  invoice: [
-    "Generación de facturas",
-    "Recordatorios de pago",
-    "Conciliación bancaria",
-    "Reportes financieros",
-  ],
-};
-
-// Cada tipo de agente es su propia suscripción (ver lib/plans.ts) — no hay más
-// "plan base" que desbloquee leadgen aparte del resto.
-const AGENT_NAMES: Record<AgentType, string> = {
-  leadgen: "LeadGen",
-  support: "Soporte",
-  content: "Contenido",
-  research: "Research",
-  invoice: "Invoice & Pay",
 };
 
 type Subscription = {
   id: string;
-  type: string;
   plan: string;
   status: string;
   current_period_end: string | null;
 };
 
-const STEPS = ["Tipo", "Nombre", "Confirmar"] as const;
+const STEPS = ["Tipo", "Encargo", "Confirmar"] as const;
 
 export default function NewAgentPage() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selectedType, setSelectedType] = useState<AgentType | "">("");
   const [name, setName] = useState("");
+  const [brief, setBrief] = useState("");
   const [config] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  // Una sola suscripción habilita los tres tipos: ya no hay acceso por tipo.
+  const [hasSub, setHasSub] = useState(false);
   const [loadingSubs, setLoadingSubs] = useState(true);
 
   useEffect(() => {
     fetch("/api/subscriptions")
       .then((r) => r.json())
       .then((data) => {
-        setSubscriptions(data.subscriptions || []);
+        setHasSub(!!data.active);
         setLoadingSubs(false);
       });
   }, []);
-
-  const isDev = process.env.NODE_ENV !== "production";
-
-  function isSubActive(s: Subscription): boolean {
-    return (
-      s.status === "active" ||
-      s.status === "trialing" ||
-      (isDev && s.status === "past_due") ||
-      (s.status === "past_due" && !!s.current_period_end && new Date(s.current_period_end) > new Date())
-    );
-  }
-
-  function hasAccessToType(type: AgentType): boolean {
-    return subscriptions.some((s) => isSubActive(s) && s.plan === type);
-  }
-
-  const hasAnyActiveSub = subscriptions.some(isSubActive);
-
-  function getMissingPlanLabel(type: AgentType): string {
-    return `Requiere el agente ${AGENT_NAMES[type]}`;
-  }
 
   async function handleCreate() {
     if (!selectedType || !name) {
@@ -113,7 +71,7 @@ export default function NewAgentPage() {
     const res = await fetch("/api/agents", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: selectedType, name, config }),
+      body: JSON.stringify({ type: selectedType, name, brief, config }),
     });
     const data = await res.json();
 
@@ -133,7 +91,7 @@ export default function NewAgentPage() {
     <div className="wrap wrap-narrow stack-lg">
       <PageHeader
         title="Crear nuevo agente"
-        subtitle="Tres pasos: elegís el tipo, le ponés nombre y lo confirmás."
+        subtitle="Tres pasos: elegís el tipo, contás de qué se encarga y lo confirmás."
         breadcrumb={[{ label: "Mis agentes", href: "/agents" }]}
       />
 
@@ -154,13 +112,13 @@ export default function NewAgentPage() {
         })}
       </ol>
 
-      {!hasAnyActiveSub && (
+      {!hasSub && (
         <Banner
           tone="info"
           title="Sin suscripción activa"
           action={<ButtonLink href="/planes" size="sm" variant="ghost">Ver planes</ButtonLink>}
         >
-          Cada tipo de agente requiere su propia suscripción.
+          Con una suscripción creás todos los agentes que quieras, de los tres tipos.
         </Banner>
       )}
 
@@ -173,10 +131,7 @@ export default function NewAgentPage() {
             {AGENT_TYPES.map((type) => {
               const meta = agentMeta(type);
               const isSelected = selectedType === type;
-              // "Próximamente" gana sobre la falta de suscripción: no tiene
-              // sentido mandar a contratar un addon que no se puede comprar.
-              const comingSoon = !meta.available;
-              const hasAccess = !comingSoon && hasAccessToType(type);
+              const hasAccess = hasSub;
 
               return (
                 <button
@@ -191,7 +146,6 @@ export default function NewAgentPage() {
                     <div className="cluster-between">
                       <span className="cluster" style={{ gap: "var(--sp-2)" }}>
                         <span className="strong" style={{ fontSize: "var(--fs-md)" }}>{meta.name}</span>
-                        {comingSoon && <Badge tone="outline" icon="clock">Próximamente</Badge>}
                       </span>
                       {isSelected && <Icon name="checkCircle" size={17} style={{ color: "var(--brand)" }} />}
                     </div>
@@ -206,9 +160,9 @@ export default function NewAgentPage() {
                       ))}
                     </ul>
 
-                    {!hasAccess && !comingSoon && (
+                    {!hasAccess && (
                       <div style={{ marginTop: "var(--sp-3)" }}>
-                        <Badge tone="warn" icon="alert">{getMissingPlanLabel(type)}</Badge>
+                        <Badge tone="warn" icon="alert">Requiere suscripción</Badge>
                       </div>
                     )}
                   </div>
@@ -232,9 +186,10 @@ export default function NewAgentPage() {
       {step === 2 && (
         <Card className="stack">
           <div>
-            <h2>¿Cómo se va a llamar?</h2>
+            <h2>¿De qué se encarga?</h2>
             <p className="muted text-sm" style={{ marginTop: 2 }}>
-              Un nombre que reconozcas después, cuando tengas varios.
+              Cada agente es una campaña. Podés tener varios del mismo tipo, cada uno
+              con su encargo.
             </p>
           </div>
 
@@ -250,7 +205,27 @@ export default function NewAgentPage() {
               onKeyDown={(e) => { if (e.key === "Enter" && name) setStep(3); }}
             />
             <div className="field-hint">
-              Ejemplos: «Soporte Restaurante», «LeadGen Contadores», «Blog semanal».
+              Ejemplos: «LeadGen promo 2x1», «Soporte PQR», «Contenido TikTok».
+            </div>
+          </div>
+
+          {/* El brief es lo que distingue a ESTA campaña de otra del mismo tipo.
+              Sin esto, dos agentes de contenido del mismo negocio generarían lo
+              mismo: el prompt y el conocimiento que reciben son idénticos. */}
+          <div className="field">
+            <label htmlFor="agent-brief">Encargo de esta campaña</label>
+            <textarea
+              id="agent-brief"
+              value={brief}
+              onChange={(e) => setBrief(e.target.value)}
+              rows={4}
+              placeholder="ej: Promoción 2x1 en cafés, vigente hasta el 30. El gancho es el precio; apuntamos a oficinas del norte."
+              style={{ resize: "vertical" }}
+            />
+            <div className="field-hint">
+              Lo que este agente tiene que saber y que no vale para los demás. Los datos
+              del negocio y sus documentos ya los comparten todos — esto es lo propio.
+              Podés dejarlo vacío y completarlo después.
             </div>
           </div>
 
@@ -276,6 +251,9 @@ export default function NewAgentPage() {
             <div style={{ minWidth: 0 }}>
               <div className="strong" style={{ fontSize: "var(--fs-md)" }}>{name}</div>
               <div className="text-sm muted">{selectedMeta.name}</div>
+              {brief.trim() && (
+                <div className="text-sm secondary" style={{ marginTop: 6 }}>{brief}</div>
+              )}
             </div>
           </Card>
 

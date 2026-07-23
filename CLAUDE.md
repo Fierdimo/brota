@@ -8,25 +8,34 @@ Vender agentes IA verticales (especializados por nicho) + servicios fullstack. T
 - IA: Agentes personalizados con LLMs, automatización de procesos
 
 ## Productos Clave
-Una suscripción por tipo de agente. Cada una trae su cupo mensual de créditos;
-si no alcanza, se recarga con packs de tokens. **No hay planes base ni addons**:
-esa división existía cuando LeadGen venía dentro de un plan, y desapareció al
-unificar el cobro por consumo de créditos.
 
-| Agente | Precio | Créditos/mes | Estado |
-|--------|--------|--------------|--------|
-| LeadGen | $499/mes | 100.000 (~1.000 leads) | Disponible |
-| Support | $500/mes | 200.000 | Disponible |
-| Content | $400/mes | 50.000 | Disponible |
-| Research | $1,000/mes | 30.000 | **Próximamente** |
-| Invoice & Pay | $600/mes | 100.000 | **Próximamente** |
+**Un plan, un pool de créditos, agentes ilimitados.**
 
-Research e Invoice están retirados de la venta hasta que tengan entregable real
-(ver `AVAILABILITY_NOTES` en `saas/lib/agent-meta.ts`).
+| | Precio | Créditos/mes |
+|---|---|---|
+| Brota | $199/mes *(provisorio)* | 200.000 |
 
 Recargas: 10k créditos $10 · 50k $40 · 100k $70.
 
-La fuente de verdad de precios y cupos es `AGENT_PLANS` en `saas/lib/plans.ts`.
+La suscripción habilita los **tres tipos** de agente (LeadGen, Soporte,
+Contenido) y no hay tope de cuántos crear. Lo único que limita es el consumo,
+que sale de una sola bolsa compartida por todos. Lo que se diferencia por
+actividad es el **costo** (`CREDIT_COSTS`), no el permiso.
+
+Hubo dos modelos antes: planes base + addons, y después una suscripción por tipo
+de agente con su propia bolsa. Los dos partían la misma bolsa en compartimentos
+que el cliente no pedía — si te sobraban créditos en Contenido no los podías usar
+en Soporte, y crear un agente exigía contratar ese tipo.
+
+**Research e Invoice se eliminaron** (no "Próximamente"): nunca tuvieron
+entregable. Research prometía citar fuentes sin tener búsqueda web, e Invoice
+decía registrar pagos sin una tabla donde registrarlos.
+
+La fuente de verdad de precios y cupos es `PLAN` en `saas/lib/plans.ts`; los
+price IDs de Stripe se verifican con `saas/scripts/check-stripe.mjs`.
+
+> El precio mensual es un **placeholder** hasta que se defina el definitivo.
+> Cambiarlo es tocar `PLAN` y el price ID en env, nada más.
 
 ## Pricing
 - Proyectos one-time: $5k-$20k
@@ -58,20 +67,29 @@ La fuente de verdad de precios y cupos es `AGENT_PLANS` en `saas/lib/plans.ts`.
 - `5-roadmap-30-dias.md` — plan día a día
 - `7-flujo-automatizado.md` — embudo SaaS self-serve
 - `8-estados-suscripcion.md` — gestión de estados, grace period, restricciones UI/API
-- `9-plan-agentes.md` — sistema de agentes IA v2 (prompts, docs, canales, runtime)
+- `9-plan-agentes.md` — sistema de agentes IA (prompts, docs, canales, runtime)
+- `10-reestructuracion.md` — el modelo actual: un negocio, agentes ilimitados, pool único
 - `templates/` — cold email, proposal, discovery call
 
 ## SaaS — Stack y estructura
 - **App**: `saas/` (Next.js App Router)
 - **DB**: Supabase (PostgreSQL + RLS)
-
-### Migraciones
-Toda migración nueva va en `saas/supabase/migrations/` **y se documenta en el índice de
-`saas/supabase/migrations/README.md`, en el mismo commit**. Ahí están las convenciones
-(numeración, idempotencia, GRANTs de `service_role`) y cómo se aplican: a mano en el SQL
-Editor de Supabase, no hay CLI.
 - **Pagos**: Stripe (Checkout + Billing Portal + webhooks)
 - **Auth**: Supabase Auth (magic link)
+
+### Migraciones
+El esquema vive en un baseline único: `saas/supabase/migrations/000_baseline.sql`
+(partido en cuatro dentro de `000_baseline_partes/` porque el SQL Editor se cae con
+archivos de ~50 KB). Las 36 migraciones del modelo viejo se borraron; están en git.
+
+Toda migración nueva va en `saas/supabase/migrations/` **y se documenta en el índice de
+`saas/supabase/migrations/README.md`, en el mismo commit**. Ahí están las convenciones
+y cómo se aplican: a mano en el SQL Editor de Supabase, no hay CLI.
+
+**Los GRANTs y RLS son dos capas y hacen falta las dos.** RLS decide qué filas ve un
+rol; el GRANT, si puede tocar la tabla. Una policy perfecta sin GRANT da
+`42501: permission denied`. Toda tabla nueva necesita RLS + policy + grant a
+`authenticated` (el baseline deja `alter default privileges` puesto para que se herede).
 
 ### Estados de suscripción
 - `active`, `trialing`, `past_due` (grace 3 días), `canceled`, `unpaid`, `incomplete_expired`
@@ -79,26 +97,52 @@ Editor de Supabase, no hay CLI.
 - Dev bypass: en `NODE_ENV !== "production"`, `past_due` se trata como activo
 
 ### Control de acceso
-- **API**: `POST /api/agents` y `POST /api/agents/[id]/toggle` verifican suscripción
+El único gate es **tener la suscripción al día**. No hay permisos por tipo de agente.
+- **API**: `POST /api/agents` y `POST /api/agents/[id]/toggle` usan `hasActiveSubscription()`
 - **UI**: botones deshabilitados, badges, banners según estado
-- **Automático**: webhooks desactivan/reactivan agentes al cambiar estado
+- **Automático**: los webhooks desactivan/reactivan **todos** los agentes al cambiar el
+  estado — con una sola suscripción, o la cuenta está al día o no lo está
+
+### Créditos: un pool
+`deductCredits()` delega en la función SQL `deduct_credits(user_id, amount)`, que hace
+el chequeo y la escritura en la **misma sentencia**. La versión anterior leía el saldo,
+comparaba en JS y hacía un UPDATE condicional sin mirar cuántas filas afectó — y Supabase
+no devuelve error cuando un UPDATE no matchea nada, así que bajo concurrencia el descuento
+se perdía en silencio y la función devolvía éxito igual.
+
+**Regla de oro**: cualquier consumo nuevo descuenta con `deductCredits`, nunca con un
+UPDATE propio a `subscriptions.credits_used`.
+
+El desglose "¿quién gastó?" sale de `agent_jobs` (`agent_id` + `credit_cost`), que es la
+única fuente que lo sabe con una bolsa compartida.
 
 ### Archivos clave del sistema de suscripción
-- `saas/lib/subscriptions.ts` — `isEffectivelyActive()`, `checkAddonAccess()`, `checkBasePlanAccess()`, `CREDIT_COSTS`, `getCreditBalance()`, `deductCredits()`, `getAllCreditBalances()`
+- `saas/lib/plans.ts` — `PLAN` (el único), `TOKEN_PACKS`, `productFromPriceId()`
+- `saas/lib/subscriptions.ts` — `isEffectivelyActive()`, `hasActiveSubscription()`, `CREDIT_COSTS`, `getCreditBalance(userId)`, `deductCredits()`, `resetMonthlyCredits()`
 - `saas/lib/agents.ts` — `deactivateAgentsForSubscription()`, `reactivateAgentsForSubscription()`
-- `saas/app/api/webhooks/stripe/route.ts` — handlers de lifecycle + reset de créditos por subscription en invoice.paid
-- `saas/app/api/agents/route.ts` — creación con validación
-- `saas/app/agents/new/page.tsx` — form con tipos bloqueados por addon
-- `saas/app/api/cron/reset-credits/route.ts` — Cron job para reset mensual de créditos
-- `saas/app/api/credit-history/route.ts` — API de historial de créditos
-- `saas/app/api/credit-balances/route.ts` — API de balances de créditos por agente
-- `saas/supabase/migrations/003_credits_system.sql` — credit_cost en agent_jobs + credit_history
-- `saas/supabase/migrations/004_per_agent_credits.sql` — credits_used/credits_limit en subscriptions (por suscripción, no global)
+- `saas/app/api/webhooks/stripe/route.ts` — handlers de lifecycle + reset de créditos en invoice.paid
+- `saas/app/api/credit-balances/route.ts` — el saldo del pool (singular)
+- `saas/scripts/check-stripe.mjs` — verifica que los precios de Stripe tengan el tipo y monto que el código espera
 
-## Sistema de Agentes IA (v2)
-- Cada usuario: 1 instancia por tipo de agente
-- 5 tipos: leadgen, support, content, research, invoice
-- Cada agente: prompt personalizable, documentos, memoria, canales
+## Sistema de Agentes IA (v3)
+- **Un negocio por usuario** (`businesses`, unique por `user_id`): nombre, rubro,
+  ciudad, descripción y tono. Todos los agentes leen de ahí.
+- **Agentes ilimitados**, 3 tipos: leadgen, support, content. **Cada agente es una
+  campaña**: dos LeadGen del mismo negocio pueden buscar cosas distintas.
+- **`agents.brief`** — el encargo específico de esa campaña, en texto libre. Es la
+  pieza central del modelo.
+- **Conocimiento compartido**: `knowledge_docs.agent_id IS NULL` = del negocio, lo ven
+  todos; con `agent_id` = solo esa campaña.
+
+### Cómo se arma el prompt
+De lo general a lo específico, para que lo específico pueda pisar:
+
+1. Template del tipo de agente (`lib/prompts.ts`)
+2. Perfil del negocio (`businesses`)
+3. Conocimiento del negocio (docs con `agent_id` null)
+4. Conocimiento de la campaña (docs de ese agente)
+5. **El `brief` del agente** — va último a propósito: es lo más específico
+6. Bloques de runtime (estado del caso, calendario, outreach)
 
 ### Acciones del agente: slots + gating determinista
 Los tickets y los eventos de calendario NO los decide el texto del agente. En cada turno el
@@ -126,12 +170,12 @@ ve cada mensaje como el primero y colapsa cualquier flujo multi-turno en una sol
 - `saas/lib/prompts.ts` — CRUD de prompts + templates base por tipo
 - `saas/lib/runtime.ts` — Ejecutor: historial + slots + creación + llamada LLM
 - `saas/lib/calendar/intent.ts` — Slots de calendario + registro de eventos por conversación
-- `saas/supabase/migrations/021_conversation_slots.sql` — conversation_id/is_test en tickets, agent_calendar_events, GRANTs de conversations/messages
 - `saas/lib/channels/whatsapp.ts` — Conector WhatsApp Business API (envío + parseo)
 - `saas/lib/channels/telegram.ts` — Conector Telegram Bot API (envío + parseo)
-- `saas/lib/knowledge/index.ts` — CRUD de documentos con soporte agent_id
-- `saas/lib/knowledge/inject.ts` — Inyección de knowledge context por agente
-- `saas/supabase/migrations/002_agent_system.sql` — Nuevas tablas (agent_prompts, agent_jobs, agent_channels, agent_memory, user_integrations)
+- `saas/lib/business.ts` — El negocio del usuario: CRUD, variables de plantilla y bloque de perfil
+- `saas/lib/leadgen.ts` — Config operativa de una campaña LeadGen (vive en `agents.config`)
+- `saas/lib/knowledge/index.ts` — CRUD de documentos, con scope negocio/campaña
+- `saas/lib/knowledge/inject.ts` — Conocimiento del negocio + de la campaña, y el brief
 - `saas/app/api/agents/[id]/prompt/route.ts` — API de prompts
 - `saas/app/api/agents/[id]/documents/route.ts` — API de docs por agente
 - `saas/app/api/agents/[id]/conversations/route.ts` — API de conversaciones
@@ -163,7 +207,7 @@ Un turno hace **varias** llamadas al LLM (extracción de intención/estado + res
 `runAgent` las acumula en un `UsageAccumulator` (`lib/ai/llm.ts`) y costea sobre el total,
 cobrando **cada llamada al precio de su propio modelo**: las extracciones corren siempre en
 `moonshot-v1-8k` aunque el agente use uno caro, así que costear todo al modelo del agente
-sobrefacturaría (un research agent en 128k pagaría sus extracciones 4x de más).
+sobrefacturaría (un agente en 128k pagaría sus extracciones 4x de más).
 
 Al agregar una llamada nueva al LLM dentro de un turno, pasale `usage` — si no, su gasto
 queda sin registrar y sin cobrar, que es lo que pasaba con la detección de intención.

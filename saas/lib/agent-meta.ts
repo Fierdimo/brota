@@ -11,7 +11,7 @@ import type { IconName } from "@/components/ui/Icon";
  * en dark mode.
  */
 
-export type AgentType = "leadgen" | "support" | "content" | "research" | "invoice";
+export type AgentType = "leadgen" | "support" | "content";
 export type AgentStatus = "inactive" | "active" | "paused";
 
 export type AgentMeta = {
@@ -20,26 +20,8 @@ export type AgentMeta = {
   accent: string;
   tint: string;
   description: string;
-  /**
-   * `false` = no se vende ni se puede crear todavía; se muestra como
-   * "Próximamente". Ver AVAILABILITY_NOTES para el porqué de cada uno.
-   */
-  available: boolean;
 };
 
-/**
- * Por qué un tipo no está disponible. Queda escrito acá para que quien lo
- * reactive sepa qué falta, en vez de descubrirlo cuando un cliente se queja.
- */
-export const AVAILABILITY_NOTES: Partial<Record<AgentType, string>> = {
-  research:
-    "Su prompt promete investigar tendencias y citar fuentes, pero no hay búsqueda web " +
-    "ni tool use en lib/ai/llm.ts: el modelo inventaría las fuentes. Requiere una API de " +
-    "búsqueda antes de volver a venderse.",
-  invoice:
-    "No hay tabla de facturas, generación de documentos ni recordatorios programados. " +
-    "El prompt dice 'registá estados de pago' y no hay dónde registrarlos.",
-};
 
 export const AGENT_META: Record<AgentType, AgentMeta> = {
   leadgen: {
@@ -48,7 +30,6 @@ export const AGENT_META: Record<AgentType, AgentMeta> = {
     accent: "var(--agent-leadgen)",
     tint: "var(--agent-leadgen-tint)",
     description: "Captación automatizada de clientes",
-    available: true,
   },
   support: {
     name: "Soporte",
@@ -56,7 +37,6 @@ export const AGENT_META: Record<AgentType, AgentMeta> = {
     accent: "var(--agent-support)",
     tint: "var(--agent-support-tint)",
     description: "Atención al cliente por WhatsApp y web",
-    available: true,
   },
   content: {
     name: "Contenido",
@@ -64,23 +44,6 @@ export const AGENT_META: Record<AgentType, AgentMeta> = {
     accent: "var(--agent-content)",
     tint: "var(--agent-content-tint)",
     description: "Generación de contenido para redes",
-    available: true,
-  },
-  research: {
-    name: "Research",
-    icon: "research",
-    accent: "var(--agent-research)",
-    tint: "var(--agent-research-tint)",
-    description: "Análisis de mercado y reportes",
-    available: false,
-  },
-  invoice: {
-    name: "Invoice & Pay",
-    icon: "invoice",
-    accent: "var(--agent-invoice)",
-    tint: "var(--agent-invoice-tint)",
-    description: "Facturación y cobros automatizados",
-    available: false,
   },
 };
 
@@ -93,15 +56,18 @@ export function agentMeta(type: string): AgentMeta {
     accent: "var(--muted)",
     tint: "var(--surface-3)",
     description: "",
-    available: false,
   };
 }
 
-/** Tipos que hoy se venden y se pueden crear. */
-export const AVAILABLE_AGENT_TYPES = AGENT_TYPES.filter((t) => AGENT_META[t].available);
-
-export function isAgentTypeAvailable(type: string): boolean {
-  return AGENT_META[type as AgentType]?.available ?? false;
+/**
+ * Los tres tipos se venden y se pueden crear. Ya no hay noción de
+ * "disponibilidad": Research e Invoice se eliminaron en vez de quedar como
+ * "Próximamente", porque nunca tuvieron entregable — Research prometía citar
+ * fuentes sin tener búsqueda web, e Invoice decía registrar pagos sin una tabla
+ * donde registrarlos.
+ */
+export function isAgentType(x: unknown): x is AgentType {
+  return typeof x === "string" && (AGENT_TYPES as string[]).includes(x);
 }
 
 /* ── Capacidades por tipo de agente ──────────────────────────────────────── */
@@ -153,13 +119,6 @@ const CAPABILITIES: Record<AgentType, AgentCapability[]> = {
   // Produce piezas por el wizard (libreto → plataformas → video). No conversa
   // con clientes, no tiene contactos que sincronizar ni citas que agendar.
   content: ["contentPieces"],
-
-  // Entrega reportes; tampoco conversa.
-  research: [],
-
-  // Manda recordatorios de cobro y responde sobre facturas. Sin CRM: el runtime
-  // no sincroniza nada para este tipo.
-  invoice: ["messaging", "calendar", "conversations", "chatTest"],
 };
 
 export function agentCan(type: AgentType, cap: AgentCapability): boolean {

@@ -8,7 +8,7 @@ import {
 } from "@/lib/agents";
 import { getAccount } from "@/lib/account";
 import { getUncustomizedAgentIds } from "@/lib/prompts";
-import { isAgentTypeAvailable, agentMeta } from "@/lib/agent-meta";
+import { isAgentType } from "@/lib/agent-meta";
 import { hasActiveSubscription } from "@/lib/subscriptions";
 
 export async function GET() {
@@ -50,19 +50,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "type y name son requeridos" }, { status: 400 });
   }
 
-  const validTypes: AgentType[] = ["leadgen", "support", "content", "research", "invoice"];
-  if (!validTypes.includes(type)) {
+  // Los tres tipos existentes se pueden crear: ya no hay tipos "Próximamente".
+  if (!isAgentType(type)) {
     return NextResponse.json({ error: "Tipo de agente inválido" }, { status: 400 });
-  }
-
-  // Tipos marcados como "Próximamente": no se crean nuevos. Los que ya existan
-  // siguen funcionando — despublicar un producto no es motivo para romperle la
-  // cuenta a quien ya lo tenía.
-  if (!isAgentTypeAvailable(type)) {
-    return NextResponse.json(
-      { error: `El agente ${agentMeta(type).name} todavía no está disponible.`, required: "coming_soon" },
-      { status: 400 },
-    );
   }
 
   // ── Único gate: la suscripción ─────────────────────────────────

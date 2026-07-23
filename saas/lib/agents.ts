@@ -1,7 +1,12 @@
 import { getAdmin } from "@/lib/admin";
 import { getBusiness } from "@/lib/business";
 
-export type AgentType = "leadgen" | "support" | "content" | "research" | "invoice";
+// El tipo vive en agent-meta.ts junto con su metadata de presentación. Tenerlo
+// declarado también acá hacía que agregar o sacar un tipo exigiera acordarse de
+// los dos lugares — y al sacar research/invoice, uno quedó desactualizado.
+export type { AgentType } from "@/lib/agent-meta";
+import type { AgentType } from "@/lib/agent-meta";
+
 export type AgentStatus = "inactive" | "active" | "paused";
 
 export type Agent = {
@@ -33,37 +38,6 @@ export type AgentStats = {
   active_agents: number;
   total_usage: number;
   by_type: Record<AgentType, number>;
-};
-
-// Límites de agentes por plan
-// Agentes incluidos por plan
-// Información de display por tipo
-export const AGENT_TYPE_INFO: Record<AgentType, { name: string; icon: string; description: string }> = {
-  leadgen: {
-    name: "LeadGen",
-    icon: "🎯",
-    description: "Captación automatizada de clientes potenciales",
-  },
-  support: {
-    name: "Soporte",
-    icon: "💬",
-    description: "Atención al cliente por WhatsApp y web",
-  },
-  content: {
-    name: "Contenido",
-    icon: "📝",
-    description: "Generación y publicación de contenido para redes",
-  },
-  research: {
-    name: "Research",
-    icon: "📊",
-    description: "Análisis de mercado y reportes competitivos",
-  },
-  invoice: {
-    name: "Invoice & Pay",
-    icon: "💰",
-    description: "Facturación y cobros automatizados",
-  },
 };
 
 export async function getAgents(userId: string): Promise<Agent[]> {
@@ -158,13 +132,7 @@ export async function deleteAgent(userId: string, agentId: string): Promise<void
 export async function getAgentStats(userId: string): Promise<AgentStats> {
   const agents = await getAgents(userId);
 
-  const byType: Record<AgentType, number> = {
-    leadgen: 0,
-    support: 0,
-    content: 0,
-    research: 0,
-    invoice: 0,
-  };
+  const byType: Record<AgentType, number> = { leadgen: 0, support: 0, content: 0 };
 
   let totalUsage = 0;
   let activeCount = 0;

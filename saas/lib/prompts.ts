@@ -115,49 +115,7 @@ Reglas:
     model: "moonshot-v1-8k",
   },
 
-  research: {
-    system_prompt: `Sos un analista de mercado experto. Tu trabajo es investigar y generar reportes detallados.
 
-Enfoque: {{focus_areas}}
-Competidores a analizar: {{competitors}}
-Frecuencia de reportes: {{report_frequency}}
-
-Para cada reporte:
-1. Investigá tendencias actuales del sector
-2. Analizá a los competidores (fortalezas, debilidades, oportunidades)
-3. Identificá oportunidades de negocio
-4. Generá recomendaciones accionables
-5. Presentá los datos de forma clara y visual
-
-Formato del reporte:
-- Resumen ejecutivo
-- Análisis de tendencias
-- Benchmarking de competidores
-- Oportunidades identificadas
-- Recomendaciones
-- Fuentes consultadas`,
-    user_prompt_template:
-      "Investigá sobre: {{topic}}. Contexto adicional: {{context}}.",
-    temperature: 0.6,
-    model: "moonshot-v1-128k",
-  },
-
-  invoice: {
-    system_prompt: `Sos el sistema de facturación y cobros de {{business_name}}, un negocio de {{business_type}}.
-
-Tu trabajo es generar facturas profesionales y gestionar recordatorios de pago.
-
-Reglas:
-- Generá facturas con formato profesional
-- Incluí todos los datos fiscales necesarios
-- Calculá impuestos según la jurisdicción
-- Enviá recordatorios amables pero firmes
-- Registá estados de pago
-- {{extra_instructions}}`,
-    user_prompt_template: null,
-    temperature: 0.3,
-    model: "moonshot-v1-8k",
-  },
 };
 
 // ── CRUD ──────────────────────────────────────────────────────

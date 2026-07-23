@@ -13,6 +13,7 @@ export type Agent = {
   id: string;
   type: AgentType;
   name: string;
+  brief: string;
   config: Record<string, unknown>;
   status: "inactive" | "active" | "paused";
   usage_count: number;
