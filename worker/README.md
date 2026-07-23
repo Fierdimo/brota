@@ -38,6 +38,9 @@ cd worker && npm install && npm run dev
 
 ## Desplegar en su propia VPS
 
+> Lo más simple es `python3 deploy.py worker` desde la raíz del repo (ver el
+> [README raíz](../README.md#despliegue-vps)). Abajo, los pasos manuales equivalentes.
+
 ```bash
 # 1. En la VPS-worker: cloná el repo
 git clone <repo> && cd growth-plan
