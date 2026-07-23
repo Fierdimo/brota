@@ -8,12 +8,20 @@ import type { Agent } from "@/lib/agents";
 import { formatsForPlatform, isFormatValidForPlatform, type Platform, type ContentFormat } from "@/lib/content-format";
 import { getVideoProvider, type VideoProviderKey } from "@/lib/video-providers";
 import {
-  renderTemplateImage,
-  renderTemplateVideo,
+  renderHtmlToImage,
   suggestAudioMood,
-  type TemplateImageInput,
   type AudioMood,
 } from "@/lib/video-providers/template-render";
+import { renderCompositionToVideo } from "@/lib/video-providers/hyperframes-render";
+import {
+  parseCompositionOutput,
+  validateComposition,
+  ensureAudioElement,
+  buildFallbackVideoComposition,
+  buildFallbackImageCard,
+  IMAGE_DIMENSIONS,
+  type FallbackSpec,
+} from "@/lib/video-providers/composition";
 import { getContentDraftById } from "@/lib/content-drafts";
 
 export type ScriptScene = { number: number; visual: string; dialogue: string; on_screen_text: string };
@@ -34,6 +42,9 @@ export type ContentOutput = {
   format: ContentFormat;
   body: string;
   script_scenes: ScriptContent | null;
+  // HTML de la composición que renderiza el video (template_video) — lo escribe el modelo
+  // o el fallback de composition.ts. null para el resto de los formatos.
+  composition_html: string | null;
   caption: string | null;
   hashtags: string[];
   video_provider: StoredVideoProvider | null;
@@ -58,17 +69,6 @@ const VIDEO_CONTENT_BUCKET = "content-videos";
 
 type ParsedPost = { body?: string; hashtags?: string[] };
 type ParsedScript = { hook?: string; scenes?: ScriptScene[]; caption?: string; hashtags?: string[] };
-type ParsedImage = { headline?: string; subtext?: string; hashtags?: string[] };
-
-/** Nunca tira: si el LLM no devuelve el JSON esperado, degrada usando el texto crudo como headline. */
-export function parseImageOutput(raw: string): TemplateImageInput {
-  const parsed = parseJsonResponse<ParsedImage>(raw);
-  if (parsed?.headline) {
-    return { headline: parsed.headline, subtext: parsed.subtext ?? "", hashtags: parsed.hashtags ?? [] };
-  }
-  console.error("[content-outputs] LLM no devolvió el JSON esperado para imagen, usando texto crudo:", raw.slice(0, 200));
-  return { headline: raw.slice(0, 120), subtext: "", hashtags: [] };
-}
 
 export function renderScriptAsText(script: ScriptContent): string {
   const lines = [`HOOK: ${script.hook}`, ""];
@@ -185,22 +185,55 @@ export async function generateOutput(params: {
 
   const result = await runAgent(agent.id, userId, "content", vars);
 
-  // template_image pide una forma de JSON distinta (headline/subtext, no hook/scenes) —
-  // parseLlmOutput no la contempla, así que se parsea aparte y se arma el "parsed" común
-  // (body/script_scenes/caption/hashtags) a mano para el resto de la función.
-  const imageInput = format === "template_image" ? parseImageOutput(result.output) : null;
-  const parsed = imageInput
-    ? {
-        body: [imageInput.headline, imageInput.subtext].filter(Boolean).join("\n"),
-        script_scenes: null as ScriptContent | null,
-        caption: imageInput.subtext || null,
-        hashtags: imageInput.hashtags,
-      }
-    : parseLlmOutput(result.output, format);
-
   const isExternalVideo = format === "avatar_video" || format === "generative_clip";
   const isTemplateVideo = format === "template_video";
   const isTemplateImage = format === "template_image";
+  const isComposition = isTemplateVideo || isTemplateImage;
+
+  // Dos familias de parseo:
+  //  - Composición (template_video/template_image): el modelo escribe el HTML de la pieza.
+  //    Se valida; si no cumple el contrato, se cae a un fallback lindo (nunca se cuelga).
+  //  - Guion (post/video_script/avatar_video/generative_clip): sigue el JSON de siempre.
+  let body: string;
+  let scriptScenes: ScriptContent | null = null;
+  let caption: string | null = null;
+  let hashtags: string[] = [];
+  let compositionHtml: string | null = null;
+
+  if (isComposition) {
+    const fallbackSpec: FallbackSpec = {
+      keyMessage: draft.key_message || draft.objective,
+      talkingPoints: draft.talking_points,
+      hashtags: draft.hashtags,
+      cta: draft.cta || "",
+      businessName: typeof agent.config.business_name === "string" ? agent.config.business_name : "",
+    };
+    const parsed = parseCompositionOutput(result.output);
+    const check = validateComposition(parsed.html, isTemplateVideo ? "video" : "image");
+    if (check.ok) {
+      compositionHtml = parsed.html;
+      caption = parsed.caption || null;
+      hashtags = parsed.hashtags.length ? parsed.hashtags : draft.hashtags;
+    } else {
+      console.error(`[content-outputs] Composición ${format} inválida, usando fallback:`, check.errors.join("; "));
+      compositionHtml = isTemplateVideo
+        ? buildFallbackVideoComposition(fallbackSpec)
+        : buildFallbackImageCard({
+            headline: fallbackSpec.keyMessage,
+            subtext: fallbackSpec.talkingPoints[0] || "",
+            hashtags: fallbackSpec.hashtags,
+          });
+      caption = draft.cta || null;
+      hashtags = draft.hashtags;
+    }
+    body = caption || fallbackSpec.keyMessage;
+  } else {
+    const parsed = parseLlmOutput(result.output, format);
+    body = parsed.body;
+    scriptScenes = parsed.script_scenes;
+    caption = parsed.caption;
+    hashtags = parsed.hashtags;
+  }
 
   let videoCreditsCharged = 0;
   let providerJobId: string | null = null;
@@ -210,7 +243,7 @@ export async function generateOutput(params: {
   let outputStatus: ContentOutputStatus = "draft";
 
   if (isExternalVideo) {
-    if (!parsed.script_scenes) {
+    if (!scriptScenes) {
       throw new Error("El agente no devolvió un guion válido, no se puede generar el video. Reintentá.");
     }
 
@@ -227,8 +260,8 @@ export async function generateOutput(params: {
     }
 
     const script = format === "avatar_video"
-      ? scriptToAvatarText(parsed.script_scenes)
-      : scriptToVisualPrompt(parsed.script_scenes);
+      ? scriptToAvatarText(scriptScenes)
+      : scriptToVisualPrompt(scriptScenes);
 
     const job = await provider.start({ script, durationSeconds: duration });
     providerJobId = job.providerJobId;
@@ -240,11 +273,8 @@ export async function generateOutput(params: {
     videoCreditsCharged = estimatedCredits;
     outputStatus = "generating";
   } else if (isTemplateVideo) {
-    if (!parsed.script_scenes) {
-      throw new Error("El agente no devolvió un guion válido, no se puede generar el video. Reintentá.");
-    }
-    // Gratis y self-hosted: no hay provider.start() que llamar. El guion ya quedó en
-    // script_scenes — pollVideoGenerations (el worker) lo renderiza con Playwright/ffmpeg.
+    // Gratis y self-hosted: no hay provider.start() que llamar. La composición ya quedó en
+    // compositionHtml — pollVideoGenerations (el worker) la renderiza con HyperFrames.
     videoProviderKey = "template";
     outputStatus = "generating";
     // "auto"/sin elegir: se sugiere según business_type (heurística, no exacta — por eso
@@ -254,9 +284,12 @@ export async function generateOutput(params: {
       params.audioMood && params.audioMood !== "auto"
         ? params.audioMood
         : suggestAudioMood(typeof agent.config.business_type === "string" ? agent.config.business_type : "");
+    // El elemento <audio src="./audio.mp3"> se inserta ahora, con el mood ya resuelto, para
+    // que el worker solo tenga que copiar la pista al projectDir y renderizar.
+    compositionHtml = ensureAudioElement(compositionHtml!, DEFAULT_VIDEO_DURATION_S);
   } else if (isTemplateImage) {
     // Rápido (una captura, no un video con duración real): se resuelve acá mismo, síncrono.
-    const buffer = await renderTemplateImage(imageInput!);
+    const buffer = await renderHtmlToImage(compositionHtml!, IMAGE_DIMENSIONS);
     imageUrl = await uploadImageBuffer(buffer, userId);
     outputStatus = "draft";
   }
@@ -270,10 +303,11 @@ export async function generateOutput(params: {
       job_id: result.jobId ?? null,
       platform,
       format,
-      body: parsed.body,
-      script_scenes: parsed.script_scenes,
-      caption: parsed.caption,
-      hashtags: parsed.hashtags,
+      body,
+      script_scenes: scriptScenes,
+      composition_html: compositionHtml,
+      caption,
+      hashtags,
       video_provider: videoProviderKey,
       provider_job_id: providerJobId,
       image_url: imageUrl,
@@ -347,20 +381,19 @@ export async function pollVideoGenerations(): Promise<void> {
       // (por eso tarda: bloquea este tick del poll hasta terminar — ver nota de
       // capacidad en el plan, aceptable a la escala actual).
       if (row.video_provider === "template") {
-        if (!row.script_scenes) {
+        if (!row.composition_html) {
           await getAdmin()
             .from("content_outputs")
             .update({
               status: "failed",
-              video_error: "Falta el guion para renderizar el video",
+              video_error: "Falta la composición para renderizar el video",
               updated_at: new Date().toISOString(),
             })
             .eq("id", row.id);
           continue;
         }
 
-        const duration = row.video_duration_s || DEFAULT_VIDEO_DURATION_S;
-        const buffer = await renderTemplateVideo(row.script_scenes, duration, row.audio_mood || "ambient");
+        const buffer = await renderCompositionToVideo(row.composition_html, { audioMood: row.audio_mood });
         const storedUrl = await uploadVideoBuffer(buffer, row.user_id, row.id);
         await getAdmin()
           .from("content_outputs")

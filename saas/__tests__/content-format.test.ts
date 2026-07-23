@@ -59,8 +59,8 @@ describe("buildContentFormatInstructions", () => {
     expect(buildContentFormatInstructions("twitter", "post")).toMatch(/280 caracteres/);
   });
 
-  it("video_script/avatar_video/generative_clip/template_video piden el MISMO guion (hook+scenes+caption)", () => {
-    for (const format of ["video_script", "avatar_video", "generative_clip", "template_video"] as const) {
+  it("video_script/avatar_video/generative_clip piden el MISMO guion (hook+scenes+caption)", () => {
+    for (const format of ["video_script", "avatar_video", "generative_clip"] as const) {
       const block = buildContentFormatInstructions("tiktok", format);
       expect(block).toContain('"hook"');
       expect(block).toContain('"scenes"');
@@ -69,12 +69,20 @@ describe("buildContentFormatInstructions", () => {
     }
   });
 
-  it("template_image: pide JSON con headline/subtext, sin mencionar escenas ni video", () => {
+  it("template_video: pide una composición HTML+GSAP con marcadores, no un guion JSON", () => {
+    const block = buildContentFormatInstructions("tiktok", "template_video");
+    expect(block).toContain("===HTML===");
+    expect(block).toContain("window.__timelines");
+    expect(block).toContain("./gsap.min.js");
+    expect(block).not.toContain('"scenes"');
+  });
+
+  it("template_image: pide una tarjeta HTML con marcadores, sin escenas ni GSAP", () => {
     const block = buildContentFormatInstructions("linkedin", "template_image");
-    expect(block).toContain('"headline"');
-    expect(block).toContain('"subtext"');
+    expect(block).toContain("===HTML===");
+    expect(block).toMatch(/IMAGEN/);
     expect(block).not.toContain("scenes");
-    expect(block).not.toMatch(/NO podés\s+generar un video/);
+    expect(block).not.toContain("window.__timelines");
   });
 
   it("sin libreto (2 argumentos) no antepone ningún bloque de contexto", () => {

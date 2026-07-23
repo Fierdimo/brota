@@ -164,24 +164,16 @@ Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estruct
   }
 
   if (format === "template_image") {
-    return `${context}## Formato de salida para ${label} (imagen con texto)
-
-El entregable es el TEXTO que va a ir superpuesto sobre una imagen generada
-automáticamente (fondo con degradé de marca, sin foto real) — no un post largo ni un
-guion. Tiene que ser corto y legible a simple vista, como un cartel.
-
-1. headline: la idea central en máximo 8 palabras. Es lo más grande en la imagen.
-2. subtext: una línea de apoyo, máximo 15 palabras (o "" si el headline alcanza solo).
-3. hashtags: 2 a 4 hashtags relevantes.
-
-Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estructura exacta:
-{
-  "headline": "...",
-  "subtext": "...",
-  "hashtags": ["hashtag1", "hashtag2"]
-}`;
+    return `${context}${buildImageCardInstructions(label)}`;
   }
 
+  if (format === "template_video") {
+    return `${context}${buildVideoCompositionInstructions(label)}`;
+  }
+
+  // video_script / avatar_video / generative_clip: siguen pidiendo un GUION (no una
+  // composición). template_video se separó arriba porque ahora se renderiza self-hosted a
+  // partir de una composición HTML que escribe el propio modelo, no de este guion.
   return `${context}## Formato de salida para ${label} (guion de video)
 
 Esta plataforma es de video, no de texto. Vos sos un modelo de lenguaje: NO podés
@@ -206,4 +198,71 @@ Devolvé SOLO un JSON válido (sin \`\`\`, sin texto alrededor) con esta estruct
   "caption": "caption corto para el pie del video, con gancho y llamado a la acción",
   "hashtags": ["hashtag1", "hashtag2"]
 }`;
+}
+
+// ── Contratos de composición (el modelo escribe el HTML/CSS que se renderiza) ──────
+// template_video y template_image dejaron de pedir un JSON de texto: ahora el modelo
+// —kimi-k2.6, un modelo de razonamiento— escribe directamente la pieza como HTML/CSS
+// (+ GSAP en el caso del video). Así cada pieza puede tener su propio color, layout y
+// motion en vez del slideshow de un solo color que hacía el renderer viejo. El parseo,
+// la validación y el fallback viven en lib/video-providers/composition.ts.
+
+/**
+ * Salida por MARCADORES (no JSON): meter un documento HTML entero dentro de un string
+ * JSON escapado es una fuente inagotable de comillas rotas. Los marcadores parsean con un
+ * split y toleran texto alrededor.
+ */
+export function buildVideoCompositionInstructions(label: string): string {
+  return `## Formato de salida para ${label} (VIDEO vertical, lo escribís vos como HTML)
+
+Vas a ENTREGAR el video como una composición HTML+CSS+GSAP que un motor headless renderiza
+a MP4. No es un guion ni un JSON: es el documento HTML completo de la pieza, y tenés
+libertad creativa total sobre color, tipografía, layout y animación — aprovechala para que
+cada pieza se sienta distinta y con vida (NO uses siempre el mismo color ni solo fades).
+
+Reglas OBLIGATORIAS del motor (si faltan, no renderiza):
+1. Lienzo vertical 1080×1920. Incluí <meta data-composition-id="promo" data-width="1080" data-height="1920">.
+2. Cargá GSAP con <script src="./gsap.min.js"></script> (ruta local exacta — NO uses un CDN).
+3. Cada bloque de texto/elemento temporizado va con class="clip" y arranca en visibility:hidden.
+   El motor prende/apaga la visibilidad según data-start/data-duration — vos NUNCA toques visibility.
+4. Poné data-start (segundo en que aparece) y data-duration (cuánto dura) en cada .clip, y data-track-index (entero, mayor = más al frente).
+5. Creá UNA timeline pausada y registrala así (la clave DEBE ser "promo"):
+   var tl = gsap.timeline({paused:true}); ... window.__timelines = window.__timelines || {}; window.__timelines["promo"] = tl;
+6. Animá SOLO propiedades visuales (opacity, transform, color) con la timeline. Duración total 8–15 segundos.
+7. Prohibido cualquier recurso remoto (imágenes, fuentes, videos por http). Solo CSS y ./gsap.min.js. Usá gradientes/formas CSS y fuentes del sistema (Arial/Helvetica).
+
+Consejos de calidad (no obligatorios): entradas con easing (power3.out), texto que entra con
+translateY+scale y no solo fade, un fondo con movimiento sutil (Ken Burns/zoom lento), un
+color de acento, jerarquía tipográfica (kicker chico + titular grande).
+
+Devolvé EXACTAMENTE estos tres bloques, en este orden, con estos marcadores literales:
+
+===HTML===
+<!doctype html> ... </html>   (el documento completo)
+===CAPTION===
+caption corto para el pie del video, con gancho y CTA
+===HASHTAGS===
+hashtag1, hashtag2, hashtag3`;
+}
+
+export function buildImageCardInstructions(label: string): string {
+  return `## Formato de salida para ${label} (IMAGEN, la escribís vos como HTML)
+
+Vas a ENTREGAR una tarjeta gráfica como HTML+CSS que se captura a PNG. Tenés libertad
+creativa total sobre color, tipografía y layout — que se vea como un buen post de diseño,
+no un cartel plano de un solo color. NO se anima (es una imagen fija), así que no uses GSAP.
+
+Reglas OBLIGATORIAS:
+1. Lienzo 1080×1350 (formato feed 4:5). El <body> debe medir exactamente ese tamaño.
+2. Todo el estilo inline o en un <style> — cero recursos remotos (sin imágenes/fuentes por http). Fuentes del sistema.
+3. Texto corto y legible a simple vista: un titular grande (máx ~8 palabras) y a lo sumo una línea de apoyo.
+
+Devolvé EXACTAMENTE estos tres bloques, con estos marcadores literales:
+
+===HTML===
+<!doctype html> ... </html>
+===CAPTION===
+una línea de apoyo/caption para el pie (puede ir vacía)
+===HASHTAGS===
+hashtag1, hashtag2`;
 }

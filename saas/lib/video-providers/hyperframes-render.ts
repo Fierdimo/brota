@@ -1,0 +1,84 @@
+// Renderer de video basado en HyperFrames (@hyperframes/producer): HTML + GSAP → MP4.
+// Reemplaza al slideshow artesanal de Playwright (template-render.ts) por un motor real
+// de composición seekable: el agente de Content escribe una composición y este módulo la
+// renderiza frame a frame y la codifica con ffmpeg. Corre en el worker (pollVideoGenerations),
+// no en el request: un render de "high quality" tarda ~1-2 min, no encaja en un HTTP handler.
+//
+// Deps: puppeteer (baja su propio Chromium, no depende de Playwright) + ffmpeg/ffprobe.
+// No hay ffmpeg en el sistema en prod, así que apuntamos el engine a los binarios que ya
+// empaquetamos (ffmpeg-static / ffprobe-static) vía las env vars que lee
+// @hyperframes/parsers/ff-binaries.
+
+import { createRequire } from "node:module";
+import { mkdtemp, writeFile, copyFile, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { AudioMood } from "./template-render";
+
+const require = createRequire(import.meta.url);
+
+// Resolución de binarios: idempotente y perezosa. No se pisa un override explícito del
+// entorno (prod puede querer un ffmpeg del sistema con más codecs).
+function ensureFfmpegBinaries(): void {
+  if (!process.env.HYPERFRAMES_FFMPEG_PATH) {
+    const ffmpegStatic = require("ffmpeg-static") as string | null;
+    if (ffmpegStatic) process.env.HYPERFRAMES_FFMPEG_PATH = ffmpegStatic;
+  }
+  if (!process.env.HYPERFRAMES_FFPROBE_PATH) {
+    const ffprobeStatic = require("ffprobe-static") as { path: string } | null;
+    if (ffprobeStatic?.path) process.env.HYPERFRAMES_FFPROBE_PATH = ffprobeStatic.path;
+  }
+}
+
+function gsapPath(): string {
+  return require.resolve("gsap/dist/gsap.min.js");
+}
+
+function moodTrackPath(mood: AudioMood): string {
+  return path.join(process.cwd(), "assets", "audio", "moods", `${mood}.mp3`);
+}
+
+// Nombres de archivo que el HTML de la composición referencia con rutas relativas. El
+// engine sirve el projectDir como raíz web, así que `./gsap.min.js` y `./audio.mp3`
+// resuelven a estos archivos.
+const GSAP_FILE = "gsap.min.js";
+const AUDIO_FILE = "audio.mp3";
+const ENTRY_FILE = "index.html";
+
+export const AUDIO_ASSET_REF = `./${AUDIO_FILE}`;
+
+/**
+ * Renderiza una composición HyperFrames (HTML completo con timeline GSAP registrado en
+ * window.__timelines) a un MP4 y devuelve el buffer. `audioMood`, si viene, copia la
+ * pista correspondiente como ./audio.mp3 en el projectDir para que un `<audio src>` de la
+ * composición la levante (el HTML tiene que incluir ese elemento — ver el contrato del
+ * prompt; si no lo incluye, el video sale sin música, no falla).
+ */
+export async function renderCompositionToVideo(
+  html: string,
+  opts: { audioMood?: AudioMood | null } = {}
+): Promise<Buffer> {
+  ensureFfmpegBinaries();
+  // Import perezoso: @hyperframes/producer arrastra puppeteer y es pesado — no queremos
+  // pagarlo al importar este módulo desde el request web, solo en el worker que renderiza.
+  const { createRenderJob, executeRenderJob } = await import("@hyperframes/producer");
+
+  const dir = await mkdtemp(path.join(tmpdir(), "hf-render-"));
+  const outPath = path.join(dir, "out.mp4");
+  try {
+    await writeFile(path.join(dir, ENTRY_FILE), html);
+    await copyFile(gsapPath(), path.join(dir, GSAP_FILE));
+
+    if (opts.audioMood) {
+      const track = moodTrackPath(opts.audioMood);
+      if (existsSync(track)) await copyFile(track, path.join(dir, AUDIO_FILE));
+    }
+
+    const job = createRenderJob({ fps: 30, quality: "high", format: "mp4" });
+    await executeRenderJob(job, dir, outPath);
+    return await readFile(outPath);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
