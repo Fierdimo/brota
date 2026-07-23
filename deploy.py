@@ -12,7 +12,7 @@ Uso:
 Flags útiles:
     --branch main            rama a desplegar (default: la actual)
     --no-pull                no hacer git pull (deploy del código ya presente)
-    --no-install             saltear npm ci
+    --no-install             saltear pnpm install
     --no-build               (web) saltear next build
     --install-browsers       (worker) instalar Chromium de Playwright/Puppeteer
     --setup-service          (re)instalar la unit de systemd antes de reiniciar
@@ -20,7 +20,7 @@ Flags útiles:
     --user NAME              usuario del servicio systemd (default: usuario actual)
     --dry-run                imprimir los comandos sin ejecutarlos
 
-Requisitos en el VPS: git, Node.js + npm, y (si usás --setup-service) permisos para escribir
+Requisitos en el VPS: git, Node.js + pnpm (vía Corepack), y (si usás --setup-service) permisos para escribir
 en /etc/systemd/system y correr systemctl (sudo). El env NO lo maneja este script: cada rol
 lee su propio archivo (saas/.env.local para la web, worker/.env.local para el worker), con
 los mismos valores de Supabase/Moonshot en ambos.
@@ -66,7 +66,7 @@ def sh(cmd: list[str], cwd: Path | None = None, *, dry: bool = False) -> None:
 
 
 def tool(name: str) -> str:
-    """Ruta absoluta a un binario (npm/node/git/systemctl). Necesaria para las units."""
+    """Ruta absoluta a un binario (pnpm/node/git/systemctl). Necesaria para las units."""
     path = shutil.which(name)
     if not path:
         die(f"no se encontró '{name}' en el PATH. Instalalo en el VPS antes de desplegar.")
@@ -80,6 +80,23 @@ def check_env_file(role: str) -> None:
              f"(Supabase/Moonshot). Crealo antes de reiniciar el servicio.")
 
 
+def ensure_pnpm(dry: bool) -> None:
+    """Corepack viene con Node por defecto; si pnpm no está habilitado, lo activa (idempotente)
+    en vez de obligar a un paso manual en cada VPS nueva."""
+    if shutil.which("pnpm"):
+        return
+    corepack = shutil.which("corepack")
+    if not corepack:
+        die("no se encontró 'pnpm' ni 'corepack' en el PATH. Instalá Node.js (Corepack viene "
+            "incluido desde Node 16.9) antes de desplegar.")
+    log("pnpm no está habilitado en esta VPS; corriendo 'corepack enable' (una sola vez)...")
+    sh([corepack, "enable"], dry=dry)
+    if dry or shutil.which("pnpm"):
+        return
+    die("'corepack enable' no dejó 'pnpm' en el PATH. Si Node está instalado a nivel de "
+        "sistema puede necesitar permisos: corré 'sudo corepack enable' a mano y reintentá.")
+
+
 def git_pull(branch: str | None, dry: bool) -> None:
     if branch:
         sh([tool("git"), "checkout", branch], cwd=REPO, dry=dry)
@@ -91,32 +108,34 @@ def git_pull(branch: str | None, dry: bool) -> None:
 def deploy_web(args: argparse.Namespace) -> None:
     log("== Desplegando WEB (saas/) ==")
     check_env_file("web")
+    ensure_pnpm(args.dry_run)
     saas = REPO / "saas"
-    npm = tool("npm")
+    pnpm = tool("pnpm")
     if not args.no_install:
-        sh([npm, "ci"], cwd=saas, dry=args.dry_run)
+        sh([pnpm, "install", "--frozen-lockfile"], cwd=saas, dry=args.dry_run)
     if not args.no_build:
-        sh([npm, "run", "build"], cwd=saas, dry=args.dry_run)
-    finish_service("web", saas, [npm, "run", "start"], args)
+        sh([pnpm, "run", "build"], cwd=saas, dry=args.dry_run)
+    finish_service("web", saas, [pnpm, "run", "start"], args)
 
 
 def deploy_worker(args: argparse.Namespace) -> None:
     log("== Desplegando WORKER (worker/ + deps de saas/) ==")
     check_env_file("worker")
+    ensure_pnpm(args.dry_run)
     saas = REPO / "saas"
     worker = REPO / "worker"
-    npm = tool("npm")
+    pnpm = tool("pnpm")
     if not args.no_install:
         # El worker reusa el código y las deps pesadas de saas (se resuelven desde
         # saas/node_modules), así que hay que instalar AMBOS.
-        sh([npm, "ci"], cwd=saas, dry=args.dry_run)
-        sh([npm, "ci"], cwd=worker, dry=args.dry_run)
+        sh([pnpm, "install", "--frozen-lockfile"], cwd=saas, dry=args.dry_run)
+        sh([pnpm, "install", "--frozen-lockfile"], cwd=worker, dry=args.dry_run)
     if args.install_browsers:
         # Chromium para Playwright (imagen) y Puppeteer (video/HyperFrames). --with-deps
         # instala libs del sistema y puede pedir sudo.
-        sh([tool("npx"), "playwright", "install", "--with-deps", "chromium"], cwd=saas, dry=args.dry_run)
-        sh([tool("npx"), "puppeteer", "browsers", "install", "chrome"], cwd=saas, dry=args.dry_run)
-    finish_service("worker", worker, [npm, "run", "start"], args)
+        sh([pnpm, "exec", "playwright", "install", "--with-deps", "chromium"], cwd=saas, dry=args.dry_run)
+        sh([pnpm, "exec", "puppeteer", "browsers", "install", "chrome"], cwd=saas, dry=args.dry_run)
+    finish_service("worker", worker, [pnpm, "run", "start"], args)
 
 
 # ── systemd ────────────────────────────────────────────────────
@@ -140,7 +159,7 @@ def finish_service(role: str, workdir: Path, exec_cmd: list[str], args: argparse
 def write_service(name: str, workdir: Path, exec_cmd: list[str], args: argparse.Namespace) -> None:
     """Escribe/actualiza la unit de systemd y la habilita. Idempotente."""
     user = args.user or os.environ.get("SUDO_USER") or os.environ.get("USER") or "root"
-    node_dir = str(Path(tool("node")).parent)  # para que systemd encuentre node/npm/npx
+    node_dir = str(Path(tool("node")).parent)  # para que systemd encuentre node/pnpm
     unit = f"""[Unit]
 Description=Brota {name.replace('brota-', '')}
 After=network.target
@@ -179,7 +198,7 @@ def main() -> None:
     parser.add_argument("role", choices=["web", "worker", "both"], help="qué desplegar")
     parser.add_argument("--branch", default=None, help="rama a checkout+pull (default: la actual)")
     parser.add_argument("--no-pull", action="store_true", help="no hacer git pull")
-    parser.add_argument("--no-install", action="store_true", help="saltear npm ci")
+    parser.add_argument("--no-install", action="store_true", help="saltear pnpm install")
     parser.add_argument("--no-build", action="store_true", help="(web) saltear next build")
     parser.add_argument("--install-browsers", action="store_true", help="(worker) instalar Chromium")
     parser.add_argument("--setup-service", action="store_true", help="(re)instalar la unit de systemd")

@@ -36,8 +36,8 @@ Rellena con: las llaves de Supabase (Settings → API), tu `MOONSHOT_API_KEY` y 
 
 **5. Corre:**
 ```bash
-npm install
-npm run dev
+pnpm install
+pnpm dev
 # http://localhost:3000 → te manda a /login → enlace mágico → /demo
 ```
 

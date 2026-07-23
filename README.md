@@ -63,8 +63,8 @@ python3 deploy.py both      # ambos en un host (solo para bajo volumen — avisa
 
 Qué hace cada rol:
 
-- **web**: `git pull` → `npm ci` → `npm run build` → reinicia el servicio `brota-web`.
-- **worker**: `git pull` → `npm ci` en `saas/` **y** `worker/` (el worker reusa las deps de
+- **web**: `git pull` → `pnpm install` → `pnpm run build` → reinicia el servicio `brota-web`.
+- **worker**: `git pull` → `pnpm install` en `saas/` **y** `worker/` (el worker reusa las deps de
   saas) → opcional Chromium → reinicia el servicio `brota-worker`.
 
 ### Primer deploy en un VPS nuevo
@@ -83,7 +83,7 @@ python3 deploy.py worker --install-browsers --setup-service  # en la VPS-worker
 ```
 
 `--setup-service` genera y habilita la unit de systemd (`brota-web` / `brota-worker`) con las
-rutas absolutas de node/npm — systemd no hereda tu PATH. Requiere root/sudo.
+rutas absolutas de node/pnpm — systemd no hereda tu PATH. Requiere root/sudo.
 
 ### Deploys siguientes
 
@@ -99,7 +99,7 @@ python3 deploy.py web        # o: worker
 |------|--------|
 | `--branch NAME` | rama a checkout+pull (default: la actual) |
 | `--no-pull` | no hacer `git pull` (deploy del código ya presente) |
-| `--no-install` | saltear `npm ci` |
+| `--no-install` | saltear `pnpm install` |
 | `--no-build` | (web) saltear `next build` |
 | `--install-browsers` | (worker) instalar Chromium de Playwright/Puppeteer |
 | `--setup-service` | (re)instalar la unit de systemd antes de reiniciar |
@@ -108,8 +108,9 @@ python3 deploy.py web        # o: worker
 | `--dry-run` | imprimir los comandos (y la unit) sin ejecutar |
 
 El script **avisa** si falta el `.env.local` del rol y si desplegás web y worker en el mismo
-host (la contención de CPU que se busca evitar). Requisitos en el VPS: `git`, Node.js + `npm`,
-y `sudo`/root si usás `--setup-service`.
+host (la contención de CPU que se busca evitar). Requisitos en el VPS: `git` y Node.js 22 (vía
+[fnm](https://github.com/Schniz/fnm), ver `.node-version`) — `deploy.py` habilita `pnpm` solo
+(corre `corepack enable` la primera vez si hace falta) — y `sudo`/root si usás `--setup-service`.
 
 Las migraciones de Supabase se aplican a mano en el SQL Editor (no hay CLI) — ver
 [saas/supabase/migrations/README.md](saas/supabase/migrations/README.md).
