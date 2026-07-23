@@ -35,6 +35,7 @@ const M = {
   caption: "===CAPTION===",
   hashtags: "===HASHTAGS===",
   duration: "===DURATION===",
+  photoQuery: "===PHOTO_QUERY===",
 } as const;
 
 // Duración del video, en segundos. El audio que inyectamos y la parte visual TIENEN que durar
@@ -57,6 +58,8 @@ export type ParsedComposition = {
   hashtags: string[];
   /** Duración declarada por el modelo (===DURATION===), o null si no la puso. */
   durationSeconds: number | null;
+  /** Keywords para buscar la foto de fondo (===PHOTO_QUERY===), o "" si no las puso. */
+  photoQuery: string;
 };
 
 function sectionBetween(raw: string, start: string, nextMarkers: string[]): string {
@@ -73,23 +76,27 @@ function sectionBetween(raw: string, start: string, nextMarkers: string[]): stri
 
 /** Nunca tira: si faltan marcadores devuelve strings vacíos y el caller decide el fallback. */
 export function parseCompositionOutput(raw: string): ParsedComposition {
-  const others = [M.caption, M.hashtags, M.duration];
-  let html = sectionBetween(raw, M.html, others);
+  const all = [M.html, M.caption, M.hashtags, M.duration, M.photoQuery];
+  const othersOf = (self: string) => all.filter((m) => m !== self);
+
+  let html = sectionBetween(raw, M.html, othersOf(M.html));
   // Defensa: el modelo a veces envuelve el HTML en ```html … ``` a pesar del contrato.
   html = html.replace(/^```(?:html)?\s*/i, "").replace(/```\s*$/i, "").trim();
 
-  const caption = sectionBetween(raw, M.caption, [M.hashtags, M.html, M.duration]);
-  const hashtagsRaw = sectionBetween(raw, M.hashtags, [M.html, M.caption, M.duration]);
+  const caption = sectionBetween(raw, M.caption, othersOf(M.caption));
+  const hashtagsRaw = sectionBetween(raw, M.hashtags, othersOf(M.hashtags));
   const hashtags = hashtagsRaw
     .split(/[,\s]+/)
     .map((h) => h.replace(/^#/, "").trim())
     .filter(Boolean);
 
-  const durationRaw = sectionBetween(raw, M.duration, [M.html, M.caption, M.hashtags]);
+  const durationRaw = sectionBetween(raw, M.duration, othersOf(M.duration));
   const durationMatch = durationRaw.match(/\d+/);
   const durationSeconds = durationMatch ? parseInt(durationMatch[0], 10) : null;
 
-  return { html, caption, hashtags, durationSeconds };
+  const photoQuery = sectionBetween(raw, M.photoQuery, othersOf(M.photoQuery)).replace(/[\r\n]+/g, " ").trim();
+
+  return { html, caption, hashtags, durationSeconds, photoQuery };
 }
 
 // ── Validación del contrato ────────────────────────────────────
@@ -184,12 +191,57 @@ function iconSvg(i: number, color: string): string {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[i % ICONS.length]}</svg>`;
 }
 
+// ── Fondo (foto de stock o gradiente) ──────────────────────────
+// El worker baja la foto de Pexels a este nombre en el projectDir; la composición la usa
+// como recurso LOCAL (el render es offline). Si no hay foto, el fondo es un gradiente + textura.
+export const PHOTO_ASSET_REF = "./bg.jpg";
+
+/**
+ * Capa de fondo, SIEMPRE presente detrás del contenido:
+ *  - con foto: <img> a pantalla completa + degradé oscuro encima (para que el texto se lea).
+ *  - sin foto: gradiente de marca + textura de puntos + glow (el look anterior).
+ * z-index 0/1; el contenido va con z-index >= 10.
+ */
+function buildBackgroundLayer(photoFile: string | null, t: Theme): string {
+  if (photoFile) {
+    return `<img id="hf-bg" src="${photoFile}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0"/>
+    <div id="hf-ov" style="position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(0,0,0,.30) 0%,rgba(0,0,0,.45) 45%,rgba(0,0,0,.75) 100%)"></div>`;
+  }
+  return `<div id="hf-bg" style="position:absolute;inset:-10%;z-index:0;background:linear-gradient(135deg,${t.a} 0%,${t.b} 50%,${t.c} 100%)"></div>
+    <div id="hf-dots" style="position:absolute;inset:0;z-index:0;opacity:.5;background-image:radial-gradient(rgba(255,255,255,.14) 3px,transparent 3px);background-size:60px 60px"></div>
+    <div id="hf-glow" style="position:absolute;width:900px;height:900px;border-radius:50%;top:-200px;right:-200px;z-index:0;background:radial-gradient(circle,rgba(255,255,255,.22),transparent 65%)"></div>`;
+}
+
+/**
+ * Inserta la capa de fondo detrás del contenido de una composición del LLM. El contrato le
+ * pide al modelo NO pintar un fondo opaco (deja el canvas transparente); acá se fuerza igual
+ * `html,body,#stage` transparentes y se empuja el contenido (.clip) por encima del overlay,
+ * por si el modelo desobedece. Elige el tema por hash estable (para el caso sin foto).
+ */
+export function injectBackground(html: string, photoFile: string | null): string {
+  const t = THEMES[stableIndex(html.slice(0, 200), THEMES.length)];
+  const layer = buildBackgroundLayer(photoFile, t);
+  const css = `<style>html,body,#stage{background:transparent !important}#stage>.clip,#stage>div.clip{z-index:10}</style>`;
+  let out = html.includes("</head>") ? html.replace("</head>", `${css}</head>`) : `${css}${html}`;
+  // Insertar la capa como primer hijo del #stage (o del body si no hay #stage).
+  if (/<div[^>]*id=["']stage["'][^>]*>/i.test(out)) {
+    out = out.replace(/(<div[^>]*id=["']stage["'][^>]*>)/i, `$1\n${layer}`);
+  } else if (/<body[^>]*>/i.test(out)) {
+    out = out.replace(/(<body[^>]*>)/i, `$1\n${layer}`);
+  }
+  return out;
+}
+
 /**
  * Composición de respaldo: un slideshow vertical con tema de color, textura de puntos, un
  * ícono SVG por slide, glow animado, y texto que entra con easing real (no fade plano).
  * Cumple el contrato de HyperFrames al pie, así que si el LLM falla, esto SIEMPRE renderiza.
  */
-export function buildFallbackVideoComposition(spec: FallbackSpec, durationSeconds = DEFAULT_COMPOSITION_DURATION_S): string {
+export function buildFallbackVideoComposition(
+  spec: FallbackSpec,
+  durationSeconds = DEFAULT_COMPOSITION_DURATION_S,
+  photoFile: string | null = null
+): string {
   const t = THEMES[stableIndex(spec.keyMessage || spec.businessName, THEMES.length)];
   const { width: W, height: H } = VIDEO_DIMENSIONS;
 
@@ -240,13 +292,6 @@ export function buildFallbackVideoComposition(spec: FallbackSpec, durationSecond
   *{margin:0;padding:0;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif}
   html,body{width:${W}px;height:${H}px;overflow:hidden;background:${t.c}}
   #stage{position:relative;width:${W}px;height:${H}px;overflow:hidden}
-  #bg{position:absolute;inset:-10%;background:linear-gradient(135deg,${t.a} 0%,${t.b} 50%,${t.c} 100%)}
-  /* Textura de puntos para que el fondo no sea un color plano. */
-  #dots{position:absolute;inset:0;opacity:0.5;
-        background-image:radial-gradient(rgba(255,255,255,0.14) 3px,transparent 3px);
-        background-size:60px 60px}
-  #glow{position:absolute;width:900px;height:900px;border-radius:50%;top:-200px;right:-200px;
-        background:radial-gradient(circle,rgba(255,255,255,0.22),transparent 65%)}
   .clip{position:absolute;inset:0;visibility:hidden}
   .icon{width:150px;height:150px;margin-bottom:48px}
   .icon svg{width:100%;height:100%}
@@ -256,15 +301,13 @@ export function buildFallbackVideoComposition(spec: FallbackSpec, durationSecond
 </style></head>
 <body>
   <div id="stage">
-    <div id="bg"></div>
-    <div id="dots"></div>
-    <div id="glow"></div>
+    ${buildBackgroundLayer(photoFile, t)}
     ${slideDivs}
   </div>
   <script>
     var tl = gsap.timeline({paused:true});
-    gsap.to("#bg",{scale:1.15,duration:${durationSeconds},ease:"none"},0);
-    gsap.to("#glow",{x:-120,y:160,duration:${durationSeconds},ease:"sine.inOut",yoyo:true,repeat:1},0);
+    gsap.to("#hf-bg",{scale:1.15,duration:${durationSeconds},ease:"none"},0);
+    ${photoFile ? "" : `gsap.to("#hf-glow",{x:-120,y:160,duration:${durationSeconds},ease:"sine.inOut",yoyo:true,repeat:1},0);`}
     ${tweens}
     window.__timelines = window.__timelines || {};
     window.__timelines["promo"] = tl;

@@ -51,9 +51,24 @@ function moodTrackPath(mood: AudioMood): string {
 // resuelven a estos archivos.
 const GSAP_FILE = "gsap.min.js";
 const AUDIO_FILE = "audio.mp3";
+const BG_PHOTO_FILE = "bg.jpg"; // debe coincidir con PHOTO_ASSET_REF en composition.ts
 const ENTRY_FILE = "index.html";
 
 export const AUDIO_ASSET_REF = `./${AUDIO_FILE}`;
+
+/** Baja una URL a un archivo local. No tira: si falla, loguea y sigue (se renderiza sin foto). */
+async function downloadTo(url: string, dest: string): Promise<void> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      console.error(`[hyperframes-render] no se pudo bajar el fondo (${res.status}): ${url}`);
+      return;
+    }
+    await writeFile(dest, Buffer.from(await res.arrayBuffer()));
+  } catch (err) {
+    console.error(`[hyperframes-render] error bajando el fondo ${url}:`, err);
+  }
+}
 
 /**
  * Renderiza una composición HyperFrames (HTML completo con timeline GSAP registrado en
@@ -66,6 +81,9 @@ export async function renderCompositionToVideo(
   html: string,
   opts: {
     audioMood?: AudioMood | null;
+    /** Foto de fondo (Pexels): se baja a ./bg.jpg en el projectDir para que la composición
+     *  la use como recurso local. Si falla la descarga, se renderiza sin foto (no rompe). */
+    backgroundPhotoUrl?: string | null;
     /** Avance del render 0-100. HyperFrames lo reporta frame a frame; el caller decide
      *  cada cuánto persistirlo (ver el throttle en pollVideoGenerations). */
     onProgress?: (percent: number, stage: string) => void;
@@ -85,6 +103,10 @@ export async function renderCompositionToVideo(
     if (opts.audioMood) {
       const track = moodTrackPath(opts.audioMood);
       if (existsSync(track)) await copyFile(track, path.join(dir, AUDIO_FILE));
+    }
+
+    if (opts.backgroundPhotoUrl) {
+      await downloadTo(opts.backgroundPhotoUrl, path.join(dir, BG_PHOTO_FILE));
     }
 
     // best-effort: si el mix de audio falla (pista faltante/corrupta), degrada a video sin

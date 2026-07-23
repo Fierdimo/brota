@@ -6,6 +6,8 @@ import {
   buildFallbackVideoComposition,
   buildFallbackImageCard,
   clampDuration,
+  injectBackground,
+  PHOTO_ASSET_REF,
   DEFAULT_COMPOSITION_DURATION_S,
 } from "@/lib/video-providers/composition";
 
@@ -18,11 +20,12 @@ const SPEC = {
 };
 
 describe("parseCompositionOutput", () => {
-  it("separa html/duration/caption/hashtags por marcadores y limpia el fence ```html", () => {
-    const raw = `intro\n===HTML===\n\`\`\`html\n<!doctype html><html></html>\n\`\`\`\n===DURATION===\n14\n===CAPTION===\nMirá esto 👇\n===HASHTAGS===\n#uno, dos , #tres`;
+  it("separa html/duration/photoQuery/caption/hashtags por marcadores y limpia el fence ```html", () => {
+    const raw = `intro\n===HTML===\n\`\`\`html\n<!doctype html><html></html>\n\`\`\`\n===DURATION===\n14\n===PHOTO_QUERY===\noficina contable\n===CAPTION===\nMirá esto 👇\n===HASHTAGS===\n#uno, dos , #tres`;
     const p = parseCompositionOutput(raw);
     expect(p.html).toBe("<!doctype html><html></html>");
     expect(p.durationSeconds).toBe(14);
+    expect(p.photoQuery).toBe("oficina contable");
     expect(p.caption).toBe("Mirá esto 👇");
     expect(p.hashtags).toEqual(["uno", "dos", "tres"]);
   });
@@ -32,6 +35,24 @@ describe("parseCompositionOutput", () => {
     expect(p.html).toBe("");
     expect(p.hashtags).toEqual([]);
     expect(p.durationSeconds).toBeNull();
+    expect(p.photoQuery).toBe("");
+  });
+});
+
+describe("injectBackground", () => {
+  const llmHtml = `<!doctype html><html><head><style>body{background:#111}</style></head><body><div id="stage"><div class="clip">hola</div></div></body></html>`;
+
+  it("con foto: inserta el <img> del fondo y fuerza el stage transparente", () => {
+    const out = injectBackground(llmHtml, PHOTO_ASSET_REF);
+    expect(out).toContain(`src="${PHOTO_ASSET_REF}"`);
+    expect(out).toContain("#stage{background:transparent");
+    expect(out.indexOf("hf-bg")).toBeLessThan(out.indexOf('class="clip"')); // el fondo va antes del contenido
+  });
+
+  it("sin foto: inserta el fondo de gradiente (no un img)", () => {
+    const out = injectBackground(llmHtml, null);
+    expect(out).toContain("hf-bg");
+    expect(out).not.toContain("<img");
   });
 });
 

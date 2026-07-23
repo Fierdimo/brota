@@ -17,13 +17,16 @@ import {
   parseCompositionOutput,
   validateComposition,
   ensureAudioElement,
+  injectBackground,
   buildFallbackVideoComposition,
   buildFallbackImageCard,
   clampDuration,
   DEFAULT_COMPOSITION_DURATION_S,
   IMAGE_DIMENSIONS,
+  PHOTO_ASSET_REF,
   type FallbackSpec,
 } from "@/lib/video-providers/composition";
+import { fetchStockPhoto, stockCreditLine } from "@/lib/video-providers/pexels";
 import { getContentDraftById } from "@/lib/content-drafts";
 
 export type ScriptScene = { number: number; visual: string; dialogue: string; on_screen_text: string };
@@ -55,6 +58,9 @@ export type ContentOutput = {
   image_url: string | null;
   audio_mood: AudioMood | null;
   render_progress: number | null;
+  // Foto de fondo (Pexels) que el worker baja a ./bg.jpg antes de renderizar. null = gradiente.
+  background_url: string | null;
+  background_kind: string | null;
   video_duration_s: number | null;
   video_credits_cost: number | null;
   video_error: string | null;
@@ -129,6 +135,14 @@ export function estimateGenerationCost(format: ContentFormat, durationSeconds = 
   if (format === "generative_clip") return getVideoProvider("kling").estimateCredits(durationSeconds);
   // post/video_script/template_image/template_video: sin proveedor externo, gratis.
   return 0;
+}
+
+/** Query para buscar la foto de fondo cuando el modelo no la declaró (fallback). Prefiere el
+ *  rubro del negocio (da fotos temáticas); si no hay, usa las primeras palabras del mensaje. */
+function derivePhotoQuery(businessType: string, keyMessage: string): string {
+  const bt = businessType.trim();
+  if (bt) return bt;
+  return keyMessage.trim().split(/\s+/).slice(0, 4).join(" ");
 }
 
 // ── Generación (etapa 2 del wizard: a partir de un draft ya aprobado) ─────
@@ -206,6 +220,7 @@ export async function generateOutput(params: {
   // lo mismo que la parte visual (si no, HyperFrames estira el video al largo del audio y
   // quedan segundos finales sin texto). El fallback usa su duración fija; el LLM la declara.
   let compositionDuration = DEFAULT_COMPOSITION_DURATION_S;
+  let backgroundUrl: string | null = null;
 
   if (isComposition) {
     const fallbackSpec: FallbackSpec = {
@@ -217,22 +232,39 @@ export async function generateOutput(params: {
     };
     const parsed = parseCompositionOutput(result.output);
     const check = validateComposition(parsed.html, isTemplateVideo ? "video" : "image");
-    if (check.ok) {
-      compositionHtml = parsed.html;
-      caption = parsed.caption || null;
-      hashtags = parsed.hashtags.length ? parsed.hashtags : draft.hashtags;
-      compositionDuration = clampDuration(parsed.durationSeconds);
-    } else {
+    const usingFallback = !check.ok;
+    if (usingFallback) {
       console.error(`[content-outputs] Composición ${format} inválida, usando fallback:`, check.errors.join("; "));
-      compositionHtml = isTemplateVideo
-        ? buildFallbackVideoComposition(fallbackSpec)
-        : buildFallbackImageCard({
-            headline: fallbackSpec.keyMessage,
-            subtext: fallbackSpec.talkingPoints[0] || "",
-            hashtags: fallbackSpec.hashtags,
-          });
-      caption = draft.cta || null;
-      hashtags = draft.hashtags;
+    }
+
+    if (isTemplateVideo) {
+      compositionDuration = usingFallback ? DEFAULT_COMPOSITION_DURATION_S : clampDuration(parsed.durationSeconds);
+
+      // Foto de fondo (Pexels). Query: la que declara el modelo, o derivada del rubro/mensaje
+      // para el fallback. Se busca en español (Pexels soporta locale). Si no hay foto (sin key,
+      // sin resultado), el fondo es el gradiente — la composición se arma igual.
+      const businessType = typeof agent.config.business_type === "string" ? agent.config.business_type : "";
+      const query = (!usingFallback && parsed.photoQuery) ? parsed.photoQuery : derivePhotoQuery(businessType, fallbackSpec.keyMessage);
+      const photo = await fetchStockPhoto(query, { locale: "es-ES" });
+      backgroundUrl = photo?.url ?? null;
+      const photoFile = photo ? PHOTO_ASSET_REF : null;
+
+      compositionHtml = usingFallback
+        ? buildFallbackVideoComposition(fallbackSpec, compositionDuration, photoFile)
+        : injectBackground(parsed.html, photoFile);
+
+      caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
+      hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
+      if (photo) {
+        caption = [caption, stockCreditLine({ kind: "photo", ...photo })].filter(Boolean).join("\n");
+      }
+    } else {
+      // template_image: sin foto de fondo (mantiene su tarjeta de diseño).
+      compositionHtml = usingFallback
+        ? buildFallbackImageCard({ headline: fallbackSpec.keyMessage, subtext: fallbackSpec.talkingPoints[0] || "", hashtags: fallbackSpec.hashtags })
+        : parsed.html;
+      caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
+      hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
     }
     body = caption || fallbackSpec.keyMessage;
   } else {
@@ -322,6 +354,8 @@ export async function generateOutput(params: {
       provider_job_id: providerJobId,
       image_url: imageUrl,
       audio_mood: audioMood,
+      background_url: backgroundUrl,
+      background_kind: backgroundUrl ? "photo" : null,
       video_duration_s: isTemplateVideo ? compositionDuration : isExternalVideo ? duration : null,
       video_credits_cost: isExternalVideo || isTemplateVideo ? videoCreditsCharged : null,
       scheduled_for: scheduledFor || null,
@@ -419,6 +453,7 @@ export async function pollVideoGenerations(): Promise<void> {
         let lastWrittenProgress = -10;
         const buffer = await renderCompositionToVideo(row.composition_html, {
           audioMood: row.audio_mood,
+          backgroundPhotoUrl: row.background_url,
           onProgress: (percent) => {
             if (percent < lastWrittenProgress + 3) return;
             lastWrittenProgress = percent;

@@ -229,7 +229,15 @@ Reglas OBLIGATORIAS del motor (si faltan, no renderiza):
 5. Creá UNA timeline pausada y registrala así (la clave DEBE ser "promo"):
    var tl = gsap.timeline({paused:true}); ... window.__timelines = window.__timelines || {}; window.__timelines["promo"] = tl;
 6. Animá SOLO propiedades visuales (opacity, transform, color) con la timeline.
-7. Prohibido cualquier recurso remoto (imágenes, fuentes, videos por http). Solo CSS y ./gsap.min.js. Usá gradientes/formas CSS y fuentes del sistema (Arial/Helvetica).
+7. Prohibido cualquier recurso remoto (imágenes, fuentes, videos por http). Solo CSS y ./gsap.min.js. Usá formas/SVG y fuentes del sistema (Arial/Helvetica).
+
+FONDO — lo pone el sistema, vos NO:
+- Detrás de tu contenido, el sistema compone automáticamente una FOTO real relacionada con el
+  tema, con un degradé oscuro encima para que el texto se lea. Vos diseñás solo el PRIMER PLANO.
+- Por eso NO pintes un fondo opaco a pantalla completa (nada de body/#stage con background sólido
+  que tape la foto). Dejá el fondo transparente; podés usar tu propio degradé sutil semi-transparente si querés.
+- Declará en ===PHOTO_QUERY=== 2 a 4 palabras (en español) que describan la foto de fondo ideal
+  para este tema (ej: "oficina contable", "restaurante comida", "gente entrenando gimnasio").
 
 DURACIÓN — muy importante:
 - Elegí una duración total de 10 a 18 segundos y declála en el bloque ===DURATION=== (solo el número, en segundos).
@@ -244,12 +252,14 @@ Enriquecé lo visual (que no sea solo texto sobre un color):
 - Usá easing real (power3.out, back.out), un color de acento, textura de fondo (patrón de
   puntos/líneas con CSS), y jerarquía tipográfica (kicker chico + titular grande).
 
-Devolvé EXACTAMENTE estos cuatro bloques, en este orden, con estos marcadores literales:
+Devolvé EXACTAMENTE estos cinco bloques, en este orden, con estos marcadores literales:
 
 ===HTML===
-<!doctype html> ... </html>   (el documento completo)
+<!doctype html> ... </html>   (el documento completo, primer plano sobre fondo transparente)
 ===DURATION===
 14
+===PHOTO_QUERY===
+oficina contable
 ===CAPTION===
 caption corto para el pie del video, con gancho y CTA
 ===HASHTAGS===
