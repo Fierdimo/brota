@@ -4,7 +4,7 @@ import { getAgentPrompt, initAgentPrompt, agentConfigToVars } from "@/lib/prompt
 import { runAgent } from "@/lib/runtime";
 import { parseJsonResponse } from "@/lib/ai/llm";
 import { getCreditBalance, deductCredits } from "@/lib/subscriptions";
-import type { Agent } from "@/lib/agents";
+import { getAgent, type Agent } from "@/lib/agents";
 import { formatsForPlatform, isFormatValidForPlatform, type Platform, type ContentFormat } from "@/lib/content-format";
 import { getVideoProvider, type VideoProviderKey } from "@/lib/video-providers";
 import {
@@ -146,7 +146,164 @@ function derivePhotoQuery(businessType: string, keyMessage: string): string {
 }
 
 // ── Generación (etapa 2 del wizard: a partir de un draft ya aprobado) ─────
+//
+// Dos caminos según el formato:
+//  - Composición (template_video/template_image): el modelo escribe el HTML de la pieza, y
+//    eso es LENTO (~20s con moonshot-v1-32k). Para no bloquear el request web ni retrasar la
+//    creación de la fila, el request solo crea un PLACEHOLDER (createCompositionPlaceholder)
+//    y el WORKER genera la composición (generateCompositionForOutput) y renderiza. Así la UI
+//    muestra "En cola → Iniciando → Renderizando" desde el instante en que se aprieta Generar.
+//  - Guion (post/avatar_video/generative_clip): rápido, se resuelve sincrónico acá (generateOutput).
 
+/** Datos comunes del libreto para el LLM y el fallback. */
+function draftVars(agent: Agent, draft: { key_message: string | null; objective: string; talking_points: string[]; hashtags: string[]; cta: string | null }, platform: Platform, format: ContentFormat): Record<string, string> {
+  const today = new Date().toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" });
+  return {
+    business_name: "", business_type: "", city: "",
+    ...agentConfigToVars(agent.config),
+    stage: "output", platform, format,
+    key_message: draft.key_message || draft.objective,
+    talking_points: draft.talking_points.join("; "),
+    hashtags: draft.hashtags.join(", "),
+    cta: draft.cta || "",
+    topic: draft.key_message || draft.objective,
+    date: today,
+  };
+}
+
+/** Crea la fila placeholder de una composición (status generating, composition_html null).
+ *  Rápido: NO llama al LLM. El worker completa la composición después. */
+export async function createCompositionPlaceholder(params: {
+  agent: Agent;
+  userId: string;
+  draftId: string;
+  platform: Platform;
+  format: ContentFormat;
+  scheduledFor?: string | null;
+  audioMood?: AudioMood | "auto" | null;
+}): Promise<{ output: ContentOutput }> {
+  const { agent, userId, draftId, platform, format, scheduledFor } = params;
+  if (!isFormatValidForPlatform(platform, format)) {
+    throw new Error(`El formato "${format}" no está disponible para la plataforma "${platform}"`);
+  }
+  const draft = await getContentDraftById(draftId, agent.id, userId);
+  if (!draft) throw new Error("Libreto no encontrado");
+  if (draft.status !== "approved") {
+    throw new Error("El libreto todavía no está aprobado — aprobalo antes de generar una salida.");
+  }
+
+  const isTemplateVideo = format === "template_video";
+  // El mood se resuelve ACÁ (necesita agent.config, que el worker no tiene tan a mano).
+  const audioMood: AudioMood | null = isTemplateVideo
+    ? (params.audioMood && params.audioMood !== "auto"
+        ? params.audioMood
+        : suggestAudioMood(typeof agent.config.business_type === "string" ? agent.config.business_type : ""))
+    : null;
+
+  const { data, error } = await getAdmin()
+    .from("content_outputs")
+    .insert({
+      draft_id: draftId,
+      agent_id: agent.id,
+      user_id: userId,
+      platform,
+      format,
+      body: "",
+      composition_html: null, // lo completa el worker
+      caption: null,
+      hashtags: [],
+      video_provider: isTemplateVideo ? "template" : null,
+      audio_mood: audioMood,
+      scheduled_for: scheduledFor || null,
+      status: "generating",
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return { output: data as ContentOutput };
+}
+
+/** Genera (en el WORKER) la composición HTML de una fila ya creada con composition_html null:
+ *  llama al LLM, valida, cae al fallback si hace falta, resuelve la foto de fondo, arma el
+ *  HTML y ACTUALIZA la fila. Devuelve la fila actualizada; tira si falla (el worker la marca
+ *  failed). */
+export async function generateCompositionForOutput(row: ContentOutput): Promise<ContentOutput> {
+  const agent = await getAgent(row.user_id, row.agent_id);
+  if (!agent) throw new Error("Agente no encontrado para generar la composición");
+  const draft = await getContentDraftById(row.draft_id, agent.id, row.user_id);
+  if (!draft) throw new Error("Libreto no encontrado para generar la composición");
+  if (!(await getAgentPrompt(agent.id))) await initAgentPrompt(agent.id, agent.type);
+
+  const result = await runAgent(agent.id, row.user_id, "content", draftVars(agent, draft, row.platform as Platform, row.format as ContentFormat));
+
+  const isTemplateVideo = row.format === "template_video";
+  const fallbackSpec: FallbackSpec = {
+    keyMessage: draft.key_message || draft.objective,
+    talkingPoints: draft.talking_points,
+    hashtags: draft.hashtags,
+    cta: draft.cta || "",
+    businessName: typeof agent.config.business_name === "string" ? agent.config.business_name : "",
+  };
+  const parsed = parseCompositionOutput(result.output);
+  const check = validateComposition(parsed.html, isTemplateVideo ? "video" : "image");
+  const usingFallback = !check.ok;
+  if (usingFallback) {
+    console.error(`[content-outputs] Composición ${row.format} inválida, usando fallback:`, check.errors.join("; "));
+  }
+
+  let compositionHtml: string;
+  let caption: string | null;
+  let hashtags: string[];
+  let backgroundUrl: string | null = null;
+  let compositionDuration = DEFAULT_COMPOSITION_DURATION_S;
+
+  if (isTemplateVideo) {
+    compositionDuration = usingFallback ? DEFAULT_COMPOSITION_DURATION_S : clampDuration(parsed.durationSeconds);
+    const businessType = typeof agent.config.business_type === "string" ? agent.config.business_type : "";
+    const query = (!usingFallback && parsed.photoQuery) ? parsed.photoQuery : derivePhotoQuery(businessType, fallbackSpec.keyMessage);
+    const photo = await fetchStockPhoto(query, { locale: "es-ES" });
+    backgroundUrl = photo?.url ?? null;
+    const photoFile = photo ? PHOTO_ASSET_REF : null;
+
+    compositionHtml = usingFallback
+      ? buildFallbackVideoComposition(fallbackSpec, compositionDuration, photoFile)
+      : injectBackground(parsed.html, photoFile);
+    caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
+    hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
+    if (photo) caption = [caption, stockCreditLine({ kind: "photo", ...photo })].filter(Boolean).join("\n");
+    // Audio con la duración de la parte visual (si no, el video queda estirado al largo del audio).
+    compositionHtml = ensureAudioElement(compositionHtml, compositionDuration);
+  } else {
+    compositionHtml = usingFallback
+      ? buildFallbackImageCard({ headline: fallbackSpec.keyMessage, subtext: fallbackSpec.talkingPoints[0] || "", hashtags: fallbackSpec.hashtags })
+      : parsed.html;
+    caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
+    hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
+  }
+
+  const { data, error } = await getAdmin()
+    .from("content_outputs")
+    .update({
+      composition_html: compositionHtml,
+      caption,
+      hashtags,
+      body: caption || fallbackSpec.keyMessage,
+      background_url: backgroundUrl,
+      background_kind: backgroundUrl ? "photo" : null,
+      video_duration_s: isTemplateVideo ? compositionDuration : null,
+      job_id: result.jobId ?? null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", row.id)
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data as ContentOutput;
+}
+
+/** Genera sincrónico los formatos NO-composición (post / avatar_video / generative_clip). */
 export async function generateOutput(params: {
   agent: Agent;
   userId: string;
@@ -155,7 +312,6 @@ export async function generateOutput(params: {
   format: ContentFormat;
   durationSeconds?: number;
   scheduledFor?: string | null;
-  audioMood?: AudioMood | "auto" | null;
 }): Promise<{
   output: ContentOutput;
   tokens: number;
@@ -166,6 +322,9 @@ export async function generateOutput(params: {
 }> {
   const { agent, userId, draftId, platform, format, scheduledFor } = params;
 
+  if (format === "template_video" || format === "template_image") {
+    throw new Error("Los formatos de composición se generan async (createCompositionPlaceholder + worker), no por generateOutput.");
+  }
   if (!isFormatValidForPlatform(platform, format)) {
     throw new Error(`El formato "${format}" no está disponible para la plataforma "${platform}"`);
   }
@@ -175,164 +334,37 @@ export async function generateOutput(params: {
   if (draft.status !== "approved") {
     throw new Error("El libreto todavía no está aprobado — aprobalo antes de generar una salida.");
   }
-
-  if (!(await getAgentPrompt(agent.id))) {
-    await initAgentPrompt(agent.id, agent.type);
-  }
+  if (!(await getAgentPrompt(agent.id))) await initAgentPrompt(agent.id, agent.type);
 
   const duration = params.durationSeconds || DEFAULT_VIDEO_DURATION_S;
-  const today = new Date().toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" });
-
-  const vars: Record<string, string> = {
-    business_name: "",
-    business_type: "",
-    city: "",
-    ...agentConfigToVars(agent.config),
-    stage: "output",
-    platform,
-    format,
-    key_message: draft.key_message || draft.objective,
-    talking_points: draft.talking_points.join("; "),
-    hashtags: draft.hashtags.join(", "),
-    cta: draft.cta || "",
-    // Alias, mismo motivo que en content-drafts.ts.
-    topic: draft.key_message || draft.objective,
-    date: today,
-  };
-
-  const result = await runAgent(agent.id, userId, "content", vars);
+  const result = await runAgent(agent.id, userId, "content", draftVars(agent, draft, platform, format));
+  const parsed = parseLlmOutput(result.output, format);
 
   const isExternalVideo = format === "avatar_video" || format === "generative_clip";
-  const isTemplateVideo = format === "template_video";
-  const isTemplateImage = format === "template_image";
-  const isComposition = isTemplateVideo || isTemplateImage;
-
-  // Dos familias de parseo:
-  //  - Composición (template_video/template_image): el modelo escribe el HTML de la pieza.
-  //    Se valida; si no cumple el contrato, se cae a un fallback lindo (nunca se cuelga).
-  //  - Guion (post/video_script/avatar_video/generative_clip): sigue el JSON de siempre.
-  let body: string;
-  let scriptScenes: ScriptContent | null = null;
-  let caption: string | null = null;
-  let hashtags: string[] = [];
-  let compositionHtml: string | null = null;
-  // Duración del video de composición. El audio se inyecta con ESTA duración para que dure
-  // lo mismo que la parte visual (si no, HyperFrames estira el video al largo del audio y
-  // quedan segundos finales sin texto). El fallback usa su duración fija; el LLM la declara.
-  let compositionDuration = DEFAULT_COMPOSITION_DURATION_S;
-  let backgroundUrl: string | null = null;
-
-  if (isComposition) {
-    const fallbackSpec: FallbackSpec = {
-      keyMessage: draft.key_message || draft.objective,
-      talkingPoints: draft.talking_points,
-      hashtags: draft.hashtags,
-      cta: draft.cta || "",
-      businessName: typeof agent.config.business_name === "string" ? agent.config.business_name : "",
-    };
-    const parsed = parseCompositionOutput(result.output);
-    const check = validateComposition(parsed.html, isTemplateVideo ? "video" : "image");
-    const usingFallback = !check.ok;
-    if (usingFallback) {
-      console.error(`[content-outputs] Composición ${format} inválida, usando fallback:`, check.errors.join("; "));
-    }
-
-    if (isTemplateVideo) {
-      compositionDuration = usingFallback ? DEFAULT_COMPOSITION_DURATION_S : clampDuration(parsed.durationSeconds);
-
-      // Foto de fondo (Pexels). Query: la que declara el modelo, o derivada del rubro/mensaje
-      // para el fallback. Se busca en español (Pexels soporta locale). Si no hay foto (sin key,
-      // sin resultado), el fondo es el gradiente — la composición se arma igual.
-      const businessType = typeof agent.config.business_type === "string" ? agent.config.business_type : "";
-      const query = (!usingFallback && parsed.photoQuery) ? parsed.photoQuery : derivePhotoQuery(businessType, fallbackSpec.keyMessage);
-      const photo = await fetchStockPhoto(query, { locale: "es-ES" });
-      backgroundUrl = photo?.url ?? null;
-      const photoFile = photo ? PHOTO_ASSET_REF : null;
-
-      compositionHtml = usingFallback
-        ? buildFallbackVideoComposition(fallbackSpec, compositionDuration, photoFile)
-        : injectBackground(parsed.html, photoFile);
-
-      caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
-      hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
-      if (photo) {
-        caption = [caption, stockCreditLine({ kind: "photo", ...photo })].filter(Boolean).join("\n");
-      }
-    } else {
-      // template_image: sin foto de fondo (mantiene su tarjeta de diseño).
-      compositionHtml = usingFallback
-        ? buildFallbackImageCard({ headline: fallbackSpec.keyMessage, subtext: fallbackSpec.talkingPoints[0] || "", hashtags: fallbackSpec.hashtags })
-        : parsed.html;
-      caption = usingFallback ? (draft.cta || null) : (parsed.caption || null);
-      hashtags = (!usingFallback && parsed.hashtags.length) ? parsed.hashtags : draft.hashtags;
-    }
-    body = caption || fallbackSpec.keyMessage;
-  } else {
-    const parsed = parseLlmOutput(result.output, format);
-    body = parsed.body;
-    scriptScenes = parsed.script_scenes;
-    caption = parsed.caption;
-    hashtags = parsed.hashtags;
-  }
-
   let videoCreditsCharged = 0;
   let providerJobId: string | null = null;
   let videoProviderKey: StoredVideoProvider | null = null;
-  let imageUrl: string | null = null;
-  let audioMood: AudioMood | null = null;
   let outputStatus: ContentOutputStatus = "draft";
 
   if (isExternalVideo) {
-    if (!scriptScenes) {
+    if (!parsed.script_scenes) {
       throw new Error("El agente no devolvió un guion válido, no se puede generar el video. Reintentá.");
     }
-
     videoProviderKey = format === "avatar_video" ? "heygen" : "kling";
     const provider = getVideoProvider(videoProviderKey);
     const estimatedCredits = provider.estimateCredits(duration);
-
     const balance = await getCreditBalance(userId, agent.type);
     if (balance.remaining < estimatedCredits) {
-      throw new Error(
-        `Sin créditos suficientes para generar este video. Necesitás ~${estimatedCredits} créditos, ` +
-        `tenés ${balance.remaining}.`
-      );
+      throw new Error(`Sin créditos suficientes para generar este video. Necesitás ~${estimatedCredits} créditos, tenés ${balance.remaining}.`);
     }
-
-    const script = format === "avatar_video"
-      ? scriptToAvatarText(scriptScenes)
-      : scriptToVisualPrompt(scriptScenes);
-
+    const script = format === "avatar_video" ? scriptToAvatarText(parsed.script_scenes) : scriptToVisualPrompt(parsed.script_scenes);
     const job = await provider.start({ script, durationSeconds: duration });
     providerJobId = job.providerJobId;
-
     const deduction = await deductCredits(userId, estimatedCredits, agent.type);
     if (!deduction.success) {
       console.error(`[content-outputs] No se pudo descontar créditos de video para user ${userId}:`, deduction.error);
     }
     videoCreditsCharged = estimatedCredits;
-    outputStatus = "generating";
-  } else if (isTemplateVideo) {
-    // Gratis y self-hosted: no hay provider.start() que llamar. La composición ya quedó en
-    // compositionHtml — pollVideoGenerations (el worker) la renderiza con HyperFrames.
-    videoProviderKey = "template";
-    outputStatus = "generating";
-    // "auto"/sin elegir: se sugiere según business_type (heurística, no exacta — por eso
-    // el wizard igual deja elegir a mano). Se resuelve y se guarda ACÁ, no en el worker,
-    // porque para entonces ya no tenemos el config del agente a mano tan fácilmente.
-    audioMood =
-      params.audioMood && params.audioMood !== "auto"
-        ? params.audioMood
-        : suggestAudioMood(typeof agent.config.business_type === "string" ? agent.config.business_type : "");
-    // El elemento <audio src="./audio.mp3"> se inserta ahora, con el mood ya resuelto, para
-    // que el worker solo tenga que copiar la pista al projectDir y renderizar. La duración
-    // del audio = la de la parte visual, para que el video no quede estirado con un final
-    // sin texto.
-    compositionHtml = ensureAudioElement(compositionHtml!, compositionDuration);
-  } else if (isTemplateImage) {
-    // El screenshot se movió al worker (pollImageGenerations) para no lanzar Chromium ni
-    // consumir CPU en el proceso web que sirve las páginas. Se marca generating; el worker
-    // lo rasteriza y setea image_url. La composición ya quedó en compositionHtml.
     outputStatus = "generating";
   }
 
@@ -345,19 +377,15 @@ export async function generateOutput(params: {
       job_id: result.jobId ?? null,
       platform,
       format,
-      body,
-      script_scenes: scriptScenes,
-      composition_html: compositionHtml,
-      caption,
-      hashtags,
+      body: parsed.body,
+      script_scenes: parsed.script_scenes,
+      composition_html: null,
+      caption: parsed.caption,
+      hashtags: parsed.hashtags,
       video_provider: videoProviderKey,
       provider_job_id: providerJobId,
-      image_url: imageUrl,
-      audio_mood: audioMood,
-      background_url: backgroundUrl,
-      background_kind: backgroundUrl ? "photo" : null,
-      video_duration_s: isTemplateVideo ? compositionDuration : isExternalVideo ? duration : null,
-      video_credits_cost: isExternalVideo || isTemplateVideo ? videoCreditsCharged : null,
+      video_duration_s: isExternalVideo ? duration : null,
+      video_credits_cost: isExternalVideo ? videoCreditsCharged : null,
       scheduled_for: scheduledFor || null,
       status: outputStatus,
     })
@@ -435,44 +463,53 @@ export async function pollVideoGenerations(): Promise<void> {
       // (por eso tarda: bloquea este tick del poll hasta terminar — ver nota de
       // capacidad en el plan, aceptable a la escala actual).
       if (row.video_provider === "template") {
-        if (!row.composition_html) {
-          await getAdmin()
-            .from("content_outputs")
-            .update({
-              status: "failed",
-              video_error: "Falta la composición para renderizar el video",
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", row.id);
-          continue;
-        }
-
-        // Marca "iniciando" apenas se agarra la fila (antes del render pesado, que además
-        // tarda unos segundos de setup antes de reportar el primer %). render_progress pasa
-        // de null (en cola) a 0 (arrancó) → la UI muestra que el proceso empezó AHORA.
+        // Marca "iniciando" apenas se agarra la fila (de render_progress null → 0): la UI
+        // muestra que el proceso empezó AHORA, ya durante la generación de la composición.
         await getAdmin()
           .from("content_outputs")
           .update({ render_progress: 0, updated_at: new Date().toISOString() })
           .eq("id", row.id);
 
+        // La composición la escribe el LLM (lento, ~20s): se hace ACÁ, en el worker, no en el
+        // request web. Si todavía no está, se genera; si la generación falla, se marca failed.
+        let current = row;
+        if (!current.composition_html) {
+          try {
+            current = await generateCompositionForOutput(current);
+          } catch (genErr) {
+            await getAdmin()
+              .from("content_outputs")
+              .update({ status: "failed", video_error: genErr instanceof Error ? genErr.message : "Error generando la composición", updated_at: new Date().toISOString() })
+              .eq("id", current.id);
+            continue;
+          }
+          if (!current.composition_html) {
+            await getAdmin()
+              .from("content_outputs")
+              .update({ status: "failed", video_error: "No se pudo generar la composición", updated_at: new Date().toISOString() })
+              .eq("id", current.id);
+            continue;
+          }
+        }
+
         // Progreso persistido con throttle: HyperFrames dispara el callback por frame
         // (cientos de veces); escribir en cada uno martillaría Postgres. Solo se guarda
         // cuando el porcentaje avanzó >= 3 puntos. La UI hace polling cada 5s y lo lee.
         let lastWrittenProgress = -10;
-        const buffer = await renderCompositionToVideo(row.composition_html, {
-          audioMood: row.audio_mood,
-          backgroundPhotoUrl: row.background_url,
+        const buffer = await renderCompositionToVideo(current.composition_html, {
+          audioMood: current.audio_mood,
+          backgroundPhotoUrl: current.background_url,
           onProgress: (percent) => {
             if (percent < lastWrittenProgress + 3) return;
             lastWrittenProgress = percent;
             void getAdmin()
               .from("content_outputs")
               .update({ render_progress: percent, updated_at: new Date().toISOString() })
-              .eq("id", row.id)
+              .eq("id", current.id)
               .then(undefined, () => {}); // fire-and-forget: un fallo de progreso no debe cortar el render
           },
         });
-        const storedUrl = await uploadVideoBuffer(buffer, row.user_id, row.id);
+        const storedUrl = await uploadVideoBuffer(buffer, current.user_id, current.id);
         await getAdmin()
           .from("content_outputs")
           .update({ status: "draft", video_url: storedUrl, render_progress: 100, updated_at: new Date().toISOString() })
@@ -532,15 +569,20 @@ export async function pollImageGenerations(): Promise<void> {
 
     for (const row of pending as ContentOutput[]) {
       try {
-        if (!row.composition_html) {
-          await getAdmin()
-            .from("content_outputs")
-            .update({ status: "failed", video_error: "Falta la composición de la imagen", updated_at: new Date().toISOString() })
-            .eq("id", row.id);
-          continue;
+        // La composición (HTML de la tarjeta) la escribe el LLM en el worker, no en el request.
+        let current = row;
+        if (!current.composition_html) {
+          current = await generateCompositionForOutput(current);
+          if (!current.composition_html) {
+            await getAdmin()
+              .from("content_outputs")
+              .update({ status: "failed", video_error: "No se pudo generar la composición de la imagen", updated_at: new Date().toISOString() })
+              .eq("id", current.id);
+            continue;
+          }
         }
-        const buffer = await renderHtmlToImage(row.composition_html, IMAGE_DIMENSIONS);
-        const url = await uploadImageBuffer(buffer, row.user_id);
+        const buffer = await renderHtmlToImage(current.composition_html, IMAGE_DIMENSIONS);
+        const url = await uploadImageBuffer(buffer, current.user_id);
         await getAdmin()
           .from("content_outputs")
           .update({ status: "draft", image_url: url, render_progress: 100, updated_at: new Date().toISOString() })

@@ -5,6 +5,7 @@ import { ALL_PLATFORMS, isPlatform, isContentFormat, isFormatValidForPlatform, t
 import { isAudioMood } from "@/lib/video-providers/template-render";
 import {
   generateOutput,
+  createCompositionPlaceholder,
   estimateGenerationCost,
   getContentOutputsByAgent,
   updateContentOutput,
@@ -98,6 +99,22 @@ export async function POST(req: Request, { params }: Params) {
   }
 
   try {
+    // Composición (template_video/template_image): el request solo crea el placeholder (rápido)
+    // y el worker genera el HTML (LLM lento, ~20s) + renderiza. Así la fila aparece al instante
+    // y la UI muestra "En cola → Iniciando → Renderizando" sin esperar al LLM.
+    if (format === "template_video" || format === "template_image") {
+      const { output } = await createCompositionPlaceholder({
+        agent,
+        userId: user.id,
+        draftId: draft_id,
+        platform,
+        format,
+        scheduledFor: scheduled_for || null,
+        audioMood: audio_mood && isAudioMood(audio_mood) ? audio_mood : "auto",
+      });
+      return NextResponse.json({ output });
+    }
+
     const result = await generateOutput({
       agent,
       userId: user.id,
@@ -106,7 +123,6 @@ export async function POST(req: Request, { params }: Params) {
       format,
       durationSeconds: duration_seconds,
       scheduledFor: scheduled_for || null,
-      audioMood: audio_mood && isAudioMood(audio_mood) ? audio_mood : "auto",
     });
 
     return NextResponse.json({

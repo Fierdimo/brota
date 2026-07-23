@@ -111,14 +111,13 @@ const MODEL_COSTS: Record<string, { input: number; output: number }> = {
   "kimi-k2.6": { input: 0.15, output: 0.15 },
 };
 
-// Generación de composición: el modelo escribe el HTML/CSS+GSAP de la pieza, una tarea de
-// razonamiento y de salida larga (varios miles de tokens de HTML). Por eso SOLO en ese caso
-// se sube a kimi-k2.6 con un tope de tokens alto, en vez del moonshot-v1-8k del agente.
-const COMPOSITION_MODEL = "kimi-k2.6";
+// Generación de composición: el modelo escribe el HTML/CSS+GSAP de la pieza (salida larga,
+// varios miles de tokens). Se usa moonshot-v1-32k (rápido, ~20s y HTML válido) en vez del
+// moonshot-v1-8k del agente — 32k de contexto para el prompt largo + la salida grande.
+// NO se usa kimi-k2.6: es un modelo de razonamiento lentísimo (~34s por 100 palabras → 2-3
+// min por composición), inservible para esto. El tope de tokens alto es por el largo del HTML.
+const COMPOSITION_MODEL = "moonshot-v1-32k";
 const COMPOSITION_MAX_TOKENS = 8192;
-// kimi-k2.6 solo acepta temperature=1 (la API rechaza cualquier otro valor con 400). El
-// agente de content trae 0.8 por defecto, así que hay que forzarla en este override.
-const COMPOSITION_TEMPERATURE = 1;
 const COMPOSITION_FORMATS = new Set(["template_video", "template_image"]);
 
 /** Costo exacto en centavos (con decimales). El cobro de pruebas depende de esta precisión. */
@@ -254,7 +253,6 @@ export async function runAgent(
   // Overrides por turno (los setea el bloque de Content para composición).
   let modelOverride: string | undefined;
   let maxTokensOverride: number | undefined;
-  let temperatureOverride: number | undefined;
   const userPrompt = userMessage || (prompt.user_prompt_template
     ? renderTemplate(prompt.user_prompt_template, vars)
     : "");
@@ -302,7 +300,6 @@ export async function runAgent(
     if (COMPOSITION_FORMATS.has(vars.format)) {
       modelOverride = COMPOSITION_MODEL;
       maxTokensOverride = COMPOSITION_MAX_TOKENS;
-      temperatureOverride = COMPOSITION_TEMPERATURE;
     }
   }
 
@@ -488,7 +485,7 @@ export async function runAgent(
       system: systemPrompt,
       user: userPrompt,
       history,
-      temperature: temperatureOverride ?? prompt.temperature,
+      temperature: prompt.temperature,
       maxTokens,
       overloadFallback: OVERLOADED_MESSAGE,
       usage,
