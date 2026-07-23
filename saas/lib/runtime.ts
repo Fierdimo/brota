@@ -116,6 +116,9 @@ const MODEL_COSTS: Record<string, { input: number; output: number }> = {
 // se sube a kimi-k2.6 con un tope de tokens alto, en vez del moonshot-v1-8k del agente.
 const COMPOSITION_MODEL = "kimi-k2.6";
 const COMPOSITION_MAX_TOKENS = 8192;
+// kimi-k2.6 solo acepta temperature=1 (la API rechaza cualquier otro valor con 400). El
+// agente de content trae 0.8 por defecto, así que hay que forzarla en este override.
+const COMPOSITION_TEMPERATURE = 1;
 const COMPOSITION_FORMATS = new Set(["template_video", "template_image"]);
 
 /** Costo exacto en centavos (con decimales). El cobro de pruebas depende de esta precisión. */
@@ -248,9 +251,10 @@ export async function runAgent(
   // 2. Renderizar template con variables
   let systemPrompt = renderTemplate(prompt.system_prompt, vars);
 
-  // Overrides de modelo/tokens por turno (los setea el bloque de Content para composición).
+  // Overrides por turno (los setea el bloque de Content para composición).
   let modelOverride: string | undefined;
   let maxTokensOverride: number | undefined;
+  let temperatureOverride: number | undefined;
   const userPrompt = userMessage || (prompt.user_prompt_template
     ? renderTemplate(prompt.user_prompt_template, vars)
     : "");
@@ -298,6 +302,7 @@ export async function runAgent(
     if (COMPOSITION_FORMATS.has(vars.format)) {
       modelOverride = COMPOSITION_MODEL;
       maxTokensOverride = COMPOSITION_MAX_TOKENS;
+      temperatureOverride = COMPOSITION_TEMPERATURE;
     }
   }
 
@@ -483,7 +488,7 @@ export async function runAgent(
       system: systemPrompt,
       user: userPrompt,
       history,
-      temperature: prompt.temperature,
+      temperature: temperatureOverride ?? prompt.temperature,
       maxTokens,
       overloadFallback: OVERLOADED_MESSAGE,
       usage,
