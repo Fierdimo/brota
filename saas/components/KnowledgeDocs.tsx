@@ -40,6 +40,7 @@ export function KnowledgeDocs({ agentId }: { agentId?: string }) {
   const [uploading, setUploading] = useState(false);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [limit, setLimit] = useState<{ used: number; limit: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const listUrl = scoped
@@ -52,6 +53,7 @@ export function KnowledgeDocs({ agentId }: { agentId?: string }) {
       if (!res.ok) throw new Error("Error cargando documentos");
       const data = await res.json();
       setDocs(data.docs || []);
+      if (typeof data.limit === "number") setLimit({ used: data.used ?? 0, limit: data.limit });
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error");
@@ -149,12 +151,15 @@ export function KnowledgeDocs({ agentId }: { agentId?: string }) {
           type="file"
           accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp"
           onChange={handleUpload}
-          disabled={uploading}
+          disabled={uploading || (limit ? limit.used >= limit.limit : false)}
           style={{ width: "100%" }}
         />
         <p className="text-xs muted" style={{ marginTop: 4 }}>
           PDF, PNG, JPG, TIFF — máx 50 MB. Se le extrae el texto para que el agente
           pueda citarlo.
+          {limit && (
+            <> · <strong>{limit.used} de {limit.limit}</strong>{limit.used >= limit.limit && " — borrá alguno para subir otro"}</>
+          )}
         </p>
         {msg && <p className="text-xs" style={{ color: "var(--success)", marginTop: 4 }}>{msg}</p>}
         {error && <p className="text-xs" style={{ color: "var(--danger)", marginTop: 4 }}>{error}</p>}

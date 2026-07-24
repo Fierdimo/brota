@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
-import { listDocs, createDoc, updateOcrStatus } from "@/lib/knowledge";
+import { listDocs, createDoc, updateOcrStatus, checkDocLimit } from "@/lib/knowledge";
 import { getBusiness } from "@/lib/business";
 import { runOcrBuffer } from "@/lib/knowledge/ocr";
 import { rawTextToOkf } from "@/lib/knowledge/okf";
@@ -22,7 +22,11 @@ export async function GET(request: Request) {
     onlyBusiness: scope === "business",
     agentOnly: agentId,
   });
-  return NextResponse.json({ docs });
+
+  // El límite es por alcance: cuando se piden los de un agente, cuenta los del
+  // agente; si no, los del negocio (agent_id null).
+  const limit = await checkDocLimit(user.id, agentId ?? null);
+  return NextResponse.json({ docs, used: limit.used, limit: limit.limit });
 }
 
 export async function POST(request: Request) {
@@ -47,6 +51,20 @@ export async function POST(request: Request) {
 
   if (!file) {
     return NextResponse.json({ error: "No se envió ningún archivo" }, { status: 400 });
+  }
+
+  // Antes de subir nada ni disparar el OCR (que cuesta): ¿queda cupo en este
+  // alcance? El del negocio y el de la campaña cuentan por separado.
+  const cupo = await checkDocLimit(user.id, agentId);
+  if (!cupo.allowed) {
+    return NextResponse.json(
+      {
+        error: agentId
+          ? `Llegaste al máximo de ${cupo.limit} documentos para esta campaña. Borrá alguno para subir otro.`
+          : `Llegaste al máximo de ${cupo.limit} documentos del negocio. Borrá alguno para subir otro.`,
+      },
+      { status: 400 },
+    );
   }
 
   const MAX_SIZE = 50 * 1024 * 1024; // 50 MB
