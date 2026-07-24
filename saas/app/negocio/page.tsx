@@ -163,38 +163,11 @@ export default function NegocioPage() {
               onChange={set("website")}
               placeholder="https://..."
             />
-          </div>
-        </CardBody>
-      </Card>
 
-      <Card flush>
-        <CardHeader
-          title="Cómo hablás"
-          subtitle="Define la voz por defecto de todo lo que generen tus agentes."
-          icon="sparkles"
-        />
-        <CardBody>
-          <div className="stack">
-            <div>
-              <label className="text-sm secondary strong" style={{ display: "block", marginBottom: 6 }}>
-                Tono
-              </label>
-              <div className="cluster" style={{ gap: "var(--sp-2)" }}>
-                {TONES.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => set("tone")(t)}
-                    aria-pressed={form.tone === t}
-                    className={`btn btn-sm ${form.tone === t ? "" : "btn-ghost"}`}
-                    style={{ borderRadius: "var(--radius-full)", textTransform: "capitalize" }}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-            </div>
-
+            {/* Va acá y no bajo "Cómo hablás": esto es QUÉ hace el negocio, no
+                cómo suena. Agrupado con el tono se leía como parte de la voz,
+                cuando en realidad es la información con la que los agentes
+                responden. */}
             <div>
               <label className="text-sm secondary strong" style={{ display: "block", marginBottom: 6 }}>
                 Sobre el negocio
@@ -211,6 +184,34 @@ export default function NegocioPage() {
               </p>
             </div>
           </div>
+        </CardBody>
+      </Card>
+
+      <Card flush>
+        <CardHeader
+          title="Tono por defecto"
+          subtitle="La voz que usan tus agentes salvo que definan la suya."
+          icon="sparkles"
+        />
+        <CardBody>
+          <div className="cluster" style={{ gap: "var(--sp-2)" }}>
+            {TONES.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => set("tone")(t)}
+                aria-pressed={form.tone === t}
+                className={`btn btn-sm ${form.tone === t ? "" : "btn-ghost"}`}
+                style={{ borderRadius: "var(--radius-full)", textTransform: "capitalize" }}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs muted" style={{ marginTop: 8 }}>
+            Cada agente puede tener el suyo: uno de contenido para TikTok y uno de
+            soporte no tienen por qué sonar igual. Se cambia desde el agente.
+          </p>
         </CardBody>
       </Card>
 
