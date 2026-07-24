@@ -450,7 +450,9 @@ fricción que encontremos ahí la están sufriendo también los clientes.
       agregó `credit_ledger`, que escribe `deductCredits` — el único camino por
       el que se descuenta.
 - [ ] **Precio definitivo del plan**: $199/200.000 créditos es placeholder.
-- [ ] **Publicación en redes** (tanda 2): las tablas ya están en el baseline.
+- [ ] **Publicación en redes**: el pipeline y la UI están hechos; falta el OAuth
+      de Meta y los trámites. Todo el detalle en
+      [`11-publicacion-redes.md`](11-publicacion-redes.md).
 
 ---
 

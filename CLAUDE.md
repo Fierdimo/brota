@@ -69,6 +69,7 @@ price IDs de Stripe se verifican con `saas/scripts/check-stripe.mjs`.
 - `8-estados-suscripcion.md` — gestión de estados, grace period, restricciones UI/API
 - `9-plan-agentes.md` — sistema de agentes IA (prompts, docs, canales, runtime)
 - `10-reestructuracion.md` — el modelo actual: un negocio, agentes ilimitados, pool único
+- `11-publicacion-redes.md` — publicar en Meta: estado, trámites y checklist
 - `templates/` — cold email, proposal, discovery call
 
 ## SaaS — Stack y estructura
