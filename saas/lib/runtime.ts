@@ -103,7 +103,6 @@ const MODEL_COSTS: Record<string, { input: number; output: number }> = {
   "moonshot-v1-8k": { input: 0.12, output: 0.12 },
   "moonshot-v1-32k": { input: 0.24, output: 0.24 },
   "moonshot-v1-128k": { input: 0.48, output: 0.48 },
-  "kimi-latest": { input: 0.12, output: 0.12 },
   // kimi-k2.6: modelo de razonamiento (mismo que usa OCR). Se usa para generar las
   // composiciones HTML/CSS+GSAP de template_video/template_image. Precio alineado a los
   // otros kimi; solo afecta la precisión del costo de PRUEBAS (el cobro real va por

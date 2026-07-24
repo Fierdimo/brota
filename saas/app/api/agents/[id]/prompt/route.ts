@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ALLOWED_AGENT_MODELS, isAllowedAgentModel } from "@/lib/ai/llm";
 import { createClient } from "@/lib/supabase/server";
 import { getAgent } from "@/lib/agents";
 import { getAgentPrompt, upsertAgentPrompt, initAgentPrompt, DEFAULT_PROMPTS } from "@/lib/prompts";
@@ -82,6 +83,15 @@ export async function PUT(req: Request, { params }: Params) {
   const body = await req.json();
   const { sub_prompt, system_prompt, user_prompt_template, temperature, max_tokens, model } = body;
 
+  // Sin validar, se podía guardar un modelo que la cuenta no ofrece y el agente
+  // quedaba roto en silencio: el error recién aparecía cuando un cliente escribía.
+  if (model !== undefined && !isAllowedAgentModel(model)) {
+    return NextResponse.json(
+      { error: `Modelo no permitido: ${model}. Válidos: ${ALLOWED_AGENT_MODELS.join(", ")}` },
+      { status: 400 },
+    );
+  }
+
   // Si envían sub_prompt, concatenar con el base
   let finalSystemPrompt = system_prompt;
   if (sub_prompt !== undefined) {
@@ -92,6 +102,13 @@ export async function PUT(req: Request, { params }: Params) {
   }
 
   try {
+    // Inicializar antes de tocar nada: el upsert es parcial, así que un PUT con
+    // solo `{ model }` sobre un agente que nunca corrió creaba la fila con
+    // `system_prompt` en null. Después runAgent hacía renderTemplate(null) y el
+    // agente moría con "Cannot read properties of null (reading 'replace')" —
+    // un error que no dice nada de lo que realmente pasó.
+    if (!(await getAgentPrompt(id))) await initAgentPrompt(id, agent.type);
+
     const prompt = await upsertAgentPrompt(id, {
       ...(finalSystemPrompt !== undefined && { system_prompt: finalSystemPrompt }),
       ...(user_prompt_template !== undefined && { user_prompt_template }),

@@ -45,6 +45,39 @@ export function usageCostCents(
 
 const MOONSHOT_API_URL = "https://api.moonshot.ai/v1/chat/completions";
 
+/**
+ * Modelos que un agente puede usar.
+ *
+ * Es lista blanca y no libre porque la API de prompts acepta el modelo del
+ * cliente: sin esto se podía guardar uno inexistente y el agente quedaba roto
+ * en silencio hasta que alguien le escribía. Pasó con `kimi-latest`, que estaba
+ * en la tabla de costos y la cuenta nunca ofreció.
+ *
+ * `kimi-k3` queda AFUERA a propósito: existe en la cuenta pero es caro y no lo
+ * usamos. Si algún día se habilita, va acá y no en cada lugar que lo permita.
+ */
+export const ALLOWED_AGENT_MODELS = [
+  "moonshot-v1-8k",
+  "moonshot-v1-32k",
+  "moonshot-v1-128k",
+  "kimi-k2.5",
+  "kimi-k2.6",
+] as const;
+
+export type AgentModel = (typeof ALLOWED_AGENT_MODELS)[number];
+
+export function isAllowedAgentModel(x: unknown): x is AgentModel {
+  return typeof x === "string" && (ALLOWED_AGENT_MODELS as readonly string[]).includes(x);
+}
+
+/**
+ * Los kimi de razonamiento (k2.x, k3) fijan la temperatura en 1 y rechazan
+ * cualquier otra con `invalid temperature: only 1 is allowed for this model`.
+ */
+function isFixedTemperatureModel(model: string): boolean {
+  return /^kimi-k\d/.test(model);
+}
+
 export const OVERLOADED_MESSAGE =
   "En este momento estamos experimentando alta demanda. Tu mensaje ha sido recibido y te responderemos en breve. ¡Gracias por tu paciencia!";
 
@@ -69,7 +102,11 @@ export async function callLLM(opts: {
 
   const body: Record<string, unknown> = {
     model: opts.model,
-    temperature: opts.temperature,
+    // Los kimi-k2.x/k3 solo aceptan temperature 1 y rechazan cualquier otra con
+    // `invalid temperature: only 1 is allowed for this model`. Sin este ajuste,
+    // cambiar un agente a un modelo nuevo desde la UI rompe TODAS sus llamadas,
+    // y el error no dice qué hacer al respecto.
+    temperature: isFixedTemperatureModel(opts.model) ? 1 : opts.temperature,
     messages: [
       { role: "system", content: opts.system },
       ...(opts.history ?? []).map((m) => ({ role: m.role, content: m.content })),
