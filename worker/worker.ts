@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { claimTurnJob, markDone, markFailed, reapStaleJobs } from "@/lib/queue/turnJobs";
 import { processTurnJob } from "@/lib/queue/processTurn";
 import { pollVideoGenerations, pollImageGenerations } from "@/lib/content-outputs";
+import { pollPublishQueue } from "@/lib/social/publish";
 
 // Proceso persistente, SEPARADO del server web (`next start`) y pensado para correr en su
 // propia instancia/VPS. Reemplaza el procesamiento síncrono de runAgent dentro del request
@@ -28,6 +29,9 @@ const REAP_INTERVAL_MS = 5 * 60_000;
 // esperar. El guard anti-solape evita que se pisen mientras uno está en curso.
 const VIDEO_POLL_INTERVAL_MS = 6_000;
 const IMAGE_POLL_INTERVAL_MS = 4_000;
+// Más espaciado que los otros: publicar no es interactivo (nadie mira la
+// pantalla esperando) y cada tick puede pegarle a la API de Meta.
+const PUBLISH_POLL_INTERVAL_MS = 15_000;
 
 let shuttingDown = false;
 
@@ -71,6 +75,12 @@ async function main(): Promise<void> {
     pollImageGenerations().catch((err) => console.error("[worker] Error en poll de imagen:", err));
   }, IMAGE_POLL_INTERVAL_MS);
 
+  // Publicar un reel puede tardar minutos (Instagram procesa el video de su
+  // lado), así que va en su propio intervalo y no atrás del de video.
+  const publishPoll = setInterval(() => {
+    pollPublishQueue().catch((err) => console.error("[worker] Error en poll de publicación:", err));
+  }, PUBLISH_POLL_INTERVAL_MS);
+
   const slots = Array.from({ length: CONCURRENCY }, (_, i) => runSlot(i));
 
   const shutdown = (signal: string) => {
@@ -80,6 +90,7 @@ async function main(): Promise<void> {
     clearInterval(reaper);
     clearInterval(videoPoll);
     clearInterval(imagePoll);
+    clearInterval(publishPoll);
   };
 
   process.on("SIGTERM", () => shutdown("SIGTERM"));
