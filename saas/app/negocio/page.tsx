@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from "react";
 import {
-  Card, CardHeader, CardBody, Button, Banner, PageHeader, PageSkeleton, Icon,
+  Card, CardHeader, CardBody, Button, ButtonLink, Banner, PageHeader, PageSkeleton, Icon,
 } from "@/components/ui";
+import { KnowledgeDocs } from "@/components/KnowledgeDocs";
 
 /**
  * El negocio del usuario. Uno solo.
@@ -37,6 +38,8 @@ export default function NegocioPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  /** Recién guardado y ANTES no había negocio: es quien acaba de terminar el onboarding. */
+  const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => { load(); }, []);
 
@@ -76,6 +79,7 @@ export default function NegocioPage() {
       if (!res.ok) {
         setMessage({ tone: "danger", text: data.error || "Error al guardar" });
       } else {
+        if (saved === null) setJustSaved(true);
         setSaved(form);
         setMessage({ tone: "success", text: "Negocio guardado" });
       }
@@ -99,12 +103,28 @@ export default function NegocioPage() {
         subtitle="Lo que todos tus agentes saben sobre vos, sin tener que repetirlo en cada uno."
       />
 
-      {message && <Banner tone={message.tone} title={message.text} />}
+      {/* Con el banner de onboarding visible, "Negocio guardado" es ruido:
+          dicen lo mismo y el de abajo además ofrece el paso siguiente. */}
+      {message && !justSaved && <Banner tone={message.tone} title={message.text} />}
 
       {isNew && (
-        <Banner tone="info" title="Todavía no configuraste tu negocio">
-          Sin esto tus agentes responden en genérico. El nombre y el rubro alcanzan
-          para empezar.
+        <Banner tone="info" title="Empecemos por acá">
+          Es el primer paso: tus agentes necesitan saber a qué se dedica tu negocio
+          antes de poder trabajar. El nombre y el rubro alcanzan para arrancar —
+          el resto lo podés completar después.
+        </Banner>
+      )}
+
+      {/* Después de guardar por primera vez, el camino sigue. Sin esto quedaba
+          un "Negocio guardado" y nada más: el usuario que vino redirigido no
+          tenía indicio de a dónde ir. */}
+      {justSaved && (
+        <Banner
+          tone="success"
+          title="Listo, ya podés crear tu primer agente"
+          action={<ButtonLink href="/agents/new" size="sm">Crear agente</ButtonLink>}
+        >
+          Todos tus agentes van a trabajar con esta información.
         </Banner>
       )}
 
@@ -193,6 +213,20 @@ export default function NegocioPage() {
           </div>
         </CardBody>
       </Card>
+
+      {/* Los documentos van después de la identidad y solo si el negocio ya
+          existe: `knowledge_docs.business_id` es NOT NULL, así que subir antes
+          de guardar fallaría del lado del server. */}
+      {!isNew && (
+        <Card flush>
+          <CardHeader
+            title="Base de conocimiento"
+            subtitle="Todos tus agentes pueden consultarla."
+            icon="knowledge"
+          />
+          <CardBody><KnowledgeDocs /></CardBody>
+        </Card>
+      )}
 
       <div className="cluster" style={{ gap: "var(--sp-2)" }}>
         <Button icon="check" onClick={handleSave} loading={saving} disabled={!canSave}>

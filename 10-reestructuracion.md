@@ -420,11 +420,11 @@ corregir eso o va a responder como si el prospecto ya hubiera comprado.
 
 ### Otros
 
-- [ ] **Gate de onboarding**: redirigir a `/negocio` si no hay negocio. Hoy
-      alguien que se registra cae en `/agents` vacío sin entender que el negocio
-      va primero.
-- [ ] **Documentos del negocio vs. de la campaña** separados en la UI del
-      agente. El backend ya distingue; la pantalla todavía no.
+- [x] ~~**Gate de onboarding**~~ — hecho. `AppShell` redirige a `/negocio`
+      mientras no haya negocio; `/planes` queda afuera para poder contratar.
+- [x] ~~**Documentos del negocio vs. de la campaña**~~ — hecho. Un solo
+      componente (`components/KnowledgeDocs.tsx`) con dos alcances: sin
+      `agentId` gestiona los del negocio, con `agentId` los de la campaña.
 - [ ] **Panel de gasto por agente** (sugerencia S3). Los datos están en
       `agent_jobs` (`agent_id` + `credit_cost`); falta la pantalla.
 - [ ] **Precio definitivo del plan**: $199/200.000 créditos es placeholder.

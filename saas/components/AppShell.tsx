@@ -31,6 +31,20 @@ const NO_SHELL_PATHS = ["/admin"];
  */
 const MIDDLEWARE_PROTECTED = ["/dashboard", "/agents", "/leads", "/settings", "/support-tickets"];
 
+/**
+ * Rutas que exigen tener el negocio cargado.
+ *
+ * El negocio no es un paso opcional del onboarding: `agents.business_id` es NOT
+ * NULL y subir documentos también lo pide, así que sin él la app tira errores en
+ * vez de guiar. Antes alguien recién registrado caía en /agents vacío, apretaba
+ * "Crear agente" y recibía "Configurá tu negocio antes de crear agentes" sin
+ * saber dónde estaba eso.
+ *
+ * `/planes` queda afuera a propósito: alguien sin suscripción tiene que poder
+ * llegar a contratar sin que lo manden a llenar un formulario primero.
+ */
+const NEEDS_BUSINESS = ["/dashboard", "/agents", "/leads", "/support-tickets"];
+
 type NavItem = { href: string; label: string; icon: IconName; badge?: "tickets" };
 type NavSection = { title: string; items: NavItem[] };
 
@@ -110,6 +124,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       .catch(() => {});
     return () => { cancelled = true; };
   }, [hasSession, pathname]);
+
+  // ── Gate de onboarding ──────────────────────────────────────────────
+  // `null` = todavía no sabemos; no se redirige hasta tener la respuesta, para
+  // no mandar a /negocio a alguien que sí lo tiene configurado.
+  const [hasBusiness, setHasBusiness] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (!hasSession) return;
+    let cancelled = false;
+    fetch("/api/business")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled) setHasBusiness(d ? !!d.complete : true); })
+      // Ante un error de red se asume que sí: bloquear la app entera por un
+      // fetch fallido es peor que dejar pasar a alguien sin negocio, que como
+      // mucho se topa con el mensaje de la API.
+      .catch(() => { if (!cancelled) setHasBusiness(true); });
+    return () => { cancelled = true; };
+  }, [hasSession]);
+
+  useEffect(() => {
+    if (hasBusiness !== false) return;
+    if (!NEEDS_BUSINESS.some((p) => pathname.startsWith(p))) return;
+    router.replace("/negocio");
+  }, [hasBusiness, pathname, router]);
 
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 

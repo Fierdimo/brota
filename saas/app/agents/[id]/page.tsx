@@ -11,7 +11,7 @@ import type { Agent, UsageStats, CreditBalance } from "./types";
 
 import { SupportConfig, ContentConfig, LeadGenConfig } from "./sections/ConfigForms";
 import { PromptTab } from "./sections/PromptTab";
-import { DocumentsTab } from "./sections/DocumentsTab";
+import { KnowledgeDocs } from "@/components/KnowledgeDocs";
 import { TicketsTab } from "./sections/TicketsTab";
 import { ContentPiecesTab } from "./sections/ContentPieces";
 import { LeadsPipelineTab } from "./sections/LeadsPipelineTab";
@@ -355,12 +355,12 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
 
               <Card flush>
                 <CardHeader
-                  title="Documentos"
-                  subtitle="Material que el agente puede consultar para responder."
+                  title="Documentos de esta campaña"
+                  subtitle="Se suman al conocimiento del negocio, que ya tiene."
                   icon="knowledge"
                 />
                 <CardBody>
-                  <DocumentsTab agentId={id} />
+                  <KnowledgeDocs agentId={id} />
                 </CardBody>
               </Card>
             </div>
@@ -493,7 +493,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
 
           <Card flush>
             <CardHeader title="Documentos" subtitle="Material de referencia." icon="knowledge" />
-            <CardBody><DocumentsTab agentId={id} /></CardBody>
+            <CardBody><KnowledgeDocs agentId={id} /></CardBody>
           </Card>
 
           <Card flush>
