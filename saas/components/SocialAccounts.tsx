@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
 import { Button, ButtonLink, Badge, Banner, Icon } from "@/components/ui";
 
 /**
@@ -35,7 +36,30 @@ const STATUS_META: Record<string, { label: string; tone: "success" | "warn" | "d
   error: { label: "Necesita reconectarse", tone: "danger" },
 };
 
+/** Qué pasó al volver del OAuth. La ruta de callback redirige con `?social=`. */
+const RESULTADO: Record<string, { tone: "success" | "warn" | "danger"; title: string; detalle?: string }> = {
+  conectado: { tone: "success", title: "Cuentas conectadas" },
+  cancelado: { tone: "warn", title: "Cancelaste la conexión" },
+  sin_paginas: {
+    tone: "warn",
+    title: "No encontramos ninguna Página",
+    detalle: "Necesitás administrar al menos una Página de Facebook, y marcarla al dar el permiso.",
+  },
+  sin_negocio: { tone: "warn", title: "Configurá tu negocio primero" },
+  sin_configurar: { tone: "danger", title: "Falta configurar la app de Meta" },
+  state_invalido: {
+    tone: "danger",
+    title: "La conexión no se pudo validar",
+    detalle: "Probá de nuevo desde este botón. Si el link estuvo abierto mucho rato, vence.",
+  },
+  token: { tone: "danger", title: "Meta rechazó la conexión" },
+  paginas: { tone: "danger", title: "No pudimos leer tus Páginas" },
+  guardar: { tone: "danger", title: "No pudimos guardar las cuentas" },
+};
+
 export function SocialAccounts() {
+  const params = useSearchParams();
+  const resultado = RESULTADO[params.get("social") ?? ""];
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [configured, setConfigured] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -70,6 +94,12 @@ export function SocialAccounts() {
       <p className="muted text-sm">
         Conectá tus redes una vez y cualquier agente de Contenido puede publicar en ellas.
       </p>
+
+      {resultado && (
+        <Banner tone={resultado.tone} title={resultado.title}>
+          {resultado.detalle}
+        </Banner>
+      )}
 
       {!configured && (
         <Banner tone="warn" title="Falta configurar la app de Meta">

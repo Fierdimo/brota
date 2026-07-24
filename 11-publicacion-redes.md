@@ -19,12 +19,13 @@ completando.
 | Cola de publicación en el worker | ✅ cada 15 s |
 | UI: conectar cuentas en `/negocio` | ✅ |
 | UI: botón Publicar en cada pieza | ✅ |
-| **OAuth de Meta** (`/api/social/meta/connect` + callback) | ❌ **falta** |
+| OAuth de Meta (`/api/social/meta/connect` + callback) | ✅ falta probarlo con credenciales reales |
 | Fallback manual (descargar + copiar caption) | ❌ falta |
 | TikTok, LinkedIn, Twitter | ❌ sin publicador |
 
-Falta una sola pieza de código para cerrar el círculo: el OAuth. Necesita
-`META_APP_ID` y `META_APP_SECRET`.
+El código está completo. Para probarlo de punta a punta solo faltan
+`META_APP_ID` y `META_APP_SECRET` de una app real: el flujo se verificó hasta el
+canje del código, que es donde Meta pide credenciales válidas.
 
 ---
 
