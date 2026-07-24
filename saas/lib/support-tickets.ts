@@ -22,7 +22,14 @@ export type SupportTicket = {
   updated_at: string;
 };
 
-export type TicketType = "complaint" | "technical_support" | "information" | "special_request" | "urgency" | "feedback" | "other";
+/**
+ * `lead` no es un problema de un cliente: es un PROSPECTO calificado que quiere
+ * hablar con alguien. Existe porque el mismo motor que atiende clientes sirve
+ * para filtrar interesados, y sin un tipo propio esos casos entraban como
+ * "urgency" o "complaint" — mezclados con reclamos reales en la misma bandeja,
+ * donde el dueño los triaba como si algo estuviera roto.
+ */
+export type TicketType = "complaint" | "technical_support" | "information" | "special_request" | "urgency" | "feedback" | "lead" | "other";
 
 // ── Estado del caso: slots extraídos de la conversación ──────
 //
@@ -77,7 +84,7 @@ NO sos el agente. No respondés al cliente. Solo extraés hechos.
 Devolvé SOLO un JSON válido (sin markdown, sin \`\`\`):
 {
   "needsTicket": true|false,
-  "ticketType": "complaint|technical_support|information|special_request|urgency|feedback|other",
+  "ticketType": "complaint|technical_support|information|special_request|urgency|feedback|lead|other",
   "problemSummary": "string o null",
   "problemQuote": "string o null",
   "customerName": "string o null",
@@ -130,6 +137,10 @@ Si el cliente pidió él mismo que lo escalen ("quiero que esto llegue a un supe
 - special_request: reembolso, cambio, cancelación, factura
 - urgency: problema urgente, time-sensitive
 - feedback: sugerencia u opinión
+- lead: NO es un cliente con un problema — es alguien interesado en contratar
+  (pide precio, cotización, una demo, o pregunta si podés resolverle algo). Va
+  acá aunque cuente una dificultad de su negocio: la dificultad es el motivo por
+  el que quiere comprar, no un reclamo contra vos.
 - other: no encaja en los anteriores`;
 
 type ExtractedTicket = {
@@ -144,7 +155,7 @@ type ExtractedTicket = {
 };
 
 const TICKET_TYPES: TicketType[] = [
-  "complaint", "technical_support", "information", "special_request", "urgency", "feedback", "other",
+  "complaint", "technical_support", "information", "special_request", "urgency", "feedback", "lead", "other",
 ];
 
 function normalizeText(v: unknown): string | null {
@@ -185,15 +196,25 @@ function longestUserMessage(conversation: ChatMessage[]): string | null {
  */
 export async function extractTicketState(
   conversation: ChatMessage[],
-  opts?: { channelContact?: string | null; usage?: UsageAccumulator }
+  opts?: { channelContact?: string | null; usage?: UsageAccumulator; brief?: string | null }
 ): Promise<TicketCaseState> {
   if (conversation.length === 0) return IDLE_STATE;
+
+  // El encargo del agente entra en la extracción, no solo en la respuesta.
+  //
+  // Sin esto el extractor asume siempre "cliente con un problema": un prospecto
+  // que cuenta que pierde pedidos y necesita una solución salía clasificado como
+  // `urgency`, indistinguible de un cliente cuyo servicio se cayó. El texto del
+  // brief es lo único que sabe si esta conversación es un reclamo o una venta.
+  const briefBlock = opts?.brief?.trim()
+    ? `\n\n## Para qué existe este agente\n${opts.brief.trim()}\n\nUsalo para decidir QUÉ tipo de caso es. Si el agente está para captar interesados, alguien que cuenta una necesidad de su negocio es un \`lead\`, no una queja ni una urgencia contra nosotros.`
+    : "";
 
   let extracted: ExtractedTicket | null = null;
   try {
     const result = await callLLM({
       model: "moonshot-v1-8k",
-      system: TICKET_EXTRACTION_PROMPT,
+      system: TICKET_EXTRACTION_PROMPT + briefBlock,
       user: `Conversación:\n\n${renderTranscript(conversation)}`,
       temperature: 0.1,
       maxTokens: 400,
@@ -327,6 +348,7 @@ const TICKET_TYPE_LABELS: Record<TicketType, string> = {
   special_request: "solicitud especial",
   urgency: "urgente",
   feedback: "feedback",
+  lead: "prospecto",
   other: "otro",
 };
 

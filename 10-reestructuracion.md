@@ -402,21 +402,40 @@ configurarlo.** El runtime ya hace exactamente eso:
 3. Cuando hay algo concreto, crea el ticket y avisa al dueño
    (`notifyOwnerOfTicket`) — **ese paso ES el handoff al humano**
 
-Lo que falta:
+**Probado de punta a punta con el chat de prueba** (mismo runtime que WhatsApp):
+califica, junta los datos y escala. Lo que falta es solo la línea.
 
+- [x] ~~Que el caso escale como prospecto y no como problema de cliente~~ — el
+      extractor ahora recibe el `brief` del agente y existe el tipo `lead`.
 - [ ] Una línea de WhatsApp propia para Brota
 - [ ] Un agente de Soporte en la cuenta de Brota, con esa línea conectada
-- [ ] Un `brief` que le diga qué calificar: rubro del negocio, qué necesita,
-      urgencia y presupuesto — y que escale recién cuando eso esté claro
 - [ ] Setear `NEXT_PUBLIC_CONTACT_WHATSAPP` con ese número
+
+### El brief que funcionó
+
+Probado contra el guión de un prospecto real (panadería que pierde pedidos):
+
+```
+Atendés a PROSPECTOS que preguntan por nuestros servicios a medida:
+consultoría ($150-300/h), integraciones ($2.000-8.000) y proyectos
+($5.000-20.000).
+
+NO son clientes todavía: nadie compró nada. No hables como si ya
+tuvieran una cuenta con nosotros.
+
+Tu trabajo es calificar antes de pasarlo a una persona. Averiguá, de a
+un dato por mensaje:
+1. Qué negocio tiene y a qué se dedica
+2. Qué necesita resolver
+3. Qué urgencia tiene
+4. Si maneja un presupuesto
+
+Cuando tengas eso, ofrecé pasarlo con alguien del equipo.
+```
 
 Vale la pena por dos motivos además del filtrado: es el mejor caso de demo
 posible (el prospecto *usa* el producto mientras pregunta por él), y cualquier
 fricción que encontremos ahí la están sufriendo también los clientes.
-
-Ojo con una cosa: el agente atiende **prospectos**, no clientes. El prompt de
-soporte asume que quien escribe ya es cliente del negocio; el `brief` tiene que
-corregir eso o va a responder como si el prospecto ya hubiera comprado.
 
 ### Otros
 

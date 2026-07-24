@@ -11,6 +11,7 @@ const TICKET_TYPE_LABELS: Record<string, string> = {
   special_request: "solicitud especial",
   urgency: "urgente",
   feedback: "feedback",
+  lead: "prospecto",
   other: "solicitud",
 };
 

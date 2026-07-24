@@ -419,6 +419,7 @@ export async function runAgent(
         ticketState = await extractTicketState(conversation, {
           channelContact: channelContactOf(options?.conversation ?? null),
           usage,
+          brief: agentRow?.brief ?? null,
         });
 
         if (ticketState.readyToCreate) {
