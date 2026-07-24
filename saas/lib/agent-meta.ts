@@ -122,7 +122,7 @@ const CAPABILITIES: Record<AgentType, AgentCapability[]> = {
   // Extrae negocios y arma pipeline, y contacta al prospecto por WhatsApp para guiarlo
   // hacia contratar (ver lib/leadgen-outreach.ts) — a diferencia de support, no es él
   // quien recibe mensajes espontáneos: la conversación siempre la abre el agente.
-  leadgen: ["crm", "leadPipeline", "messaging", "conversations"],
+  leadgen: ["crm", "leadPipeline", "messaging", "conversations", "calendar"],
 
   // El único que hace el recorrido completo: conversa, escala a ticket y agenda.
   support: ["messaging", "crm", "calendar", "conversations", "tickets", "chatTest"],

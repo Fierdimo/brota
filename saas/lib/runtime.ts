@@ -38,6 +38,7 @@ import {
   type ApprovedDraftContext,
 } from "@/lib/content-format";
 import { buildOutreachInstructions } from "@/lib/leadgen-outreach";
+import { extractLeadIntent, applyLeadIntent, buildLeadStateBlock } from "@/lib/leadgen-intent";
 import { getLeadByConversationId } from "@/lib/leads";
 
 // ── Memoria por conversación ──────────────────────────────────
@@ -355,16 +356,20 @@ export async function runAgent(
   // outreach. Sin lead asociado, no se inyecta nada — un agente leadgen sin este bloque
   // simplemente no tiene instrucciones de conversación (no debería recibir mensajes por
   // otra vía, ya que no tiene capability de "conversar" fuera de este flujo).
+  // El lead atado a la conversación de outreach. Se resuelve una vez y se
+  // reusa: el bloque de instrucciones lo necesita ahora, y el de estado del
+  // pipeline (2f2) más abajo también.
+  let outreachLead: Awaited<ReturnType<typeof getLeadByConversationId>> = null;
   if (type === "leadgen" && options?.conversationId) {
-    const lead = await getLeadByConversationId(options.conversationId);
-    if (lead) {
+    outreachLead = await getLeadByConversationId(options.conversationId);
+    if (outreachLead) {
       // El negocio ya está cargado arriba: es el mismo para todos los agentes,
       // así que no hace falta ir a buscarlo por el lead como cuando cada agente
       // LeadGen tenía su propia `area` con una copia de estos datos.
       systemPrompt = injectIntoSystemPrompt(systemPrompt, buildOutreachInstructions({
-        leadName: lead.nombre,
-        painPoints: lead.pain_points ?? [],
-        opportunityDetail: lead.opportunity_detail,
+        leadName: outreachLead.nombre,
+        painPoints: outreachLead.pain_points ?? [],
+        opportunityDetail: outreachLead.opportunity_detail,
         businessName: business?.name || "",
         businessDescription: business?.description || "",
       }));
@@ -499,6 +504,22 @@ export async function runAgent(
       }
     } catch (calError) {
       console.error("[runtime] Calendar state error:", calError);
+    }
+  }
+
+  // 2f2. LeadGen: mover el prospecto en el pipeline según lo que dijo.
+  // Mismo patrón que los tickets: se lee al PROSPECTO, no al texto del agente, y
+  // la escritura la decide el código. Corre después del calendario a propósito:
+  // si en este turno se agendó una cita, el estado "agendado" ya es coherente.
+  if (type === "leadgen" && outreachLead && userMessage) {
+    try {
+      const intent = await extractLeadIntent(conversation, { usage });
+      const applied = await applyLeadIntent(outreachLead, intent);
+      const block = buildLeadStateBlock(applied);
+      if (block) systemPrompt = injectIntoSystemPrompt(systemPrompt, block);
+    } catch (e) {
+      // Un fallo del pipeline no puede cortar la respuesta al prospecto.
+      console.error("[runtime] Error en estado del lead:", e);
     }
   }
 
