@@ -2,8 +2,7 @@
 -- BASELINE — PARTE 3 DE 4: tablas: conversaciones, soporte, contenido, leadgen, back-office
 --
 -- Correr las 4 partes EN ORDEN, cada una en su propia pestaña del SQL Editor.
--- El baseline entero son ~50 KB y el editor falla con "Load failed" (la
--- petición a api.supabase.com se cae antes de ejecutar nada).
+-- El baseline entero son ~50 KB y el editor falla con "Load failed".
 --
 -- DERIVADO de ../000_baseline.sql, que es la fuente de verdad. Si editás el
 -- baseline, regenerá estas partes — si no, quedan mintiendo.
@@ -232,11 +231,17 @@ create table public.leads (
   contact_link       jsonb,
   contact_sent_at    timestamptz,
   contact_error      text,
+  -- La conversación de WhatsApp que abrió el outreach. Es lo que ata cada turno
+  -- entrante a su lead: sin esto el runtime no sabe que un mensaje es de un
+  -- prospecto y el pipeline nunca se mueve.
+  conversation_id    uuid references public.conversations(id) on delete set null,
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now()
 );
 
 create index idx_leads_agent on public.leads(agent_id, created_at desc);
+-- El runtime resuelve el lead por su conversación en cada turno de outreach.
+create index idx_leads_conversation on public.leads(conversation_id) where conversation_id is not null;
 create index idx_leads_user  on public.leads(user_id);
 
 -- Conocimiento agregado por nicho, compartido entre todos los usuarios.

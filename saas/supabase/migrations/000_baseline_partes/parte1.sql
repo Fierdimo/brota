@@ -2,8 +2,7 @@
 -- BASELINE — PARTE 1 DE 4: drops y borrado de datos
 --
 -- Correr las 4 partes EN ORDEN, cada una en su propia pestaña del SQL Editor.
--- El baseline entero son ~50 KB y el editor falla con "Load failed" (la
--- petición a api.supabase.com se cae antes de ejecutar nada).
+-- El baseline entero son ~50 KB y el editor falla con "Load failed".
 --
 -- DERIVADO de ../000_baseline.sql, que es la fuente de verdad. Si editás el
 -- baseline, regenerá estas partes — si no, quedan mintiendo.

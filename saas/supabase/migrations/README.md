@@ -8,6 +8,7 @@
 | 001 | `001_grants_authenticated.sql` | GRANTs para el rol `authenticated`, que faltaban en la primera versión del baseline. Ya está incorporada al baseline: solo hace falta en bases creadas antes. |
 | 002 | `002_credit_ledger.sql` | Tabla `credit_ledger`: una fila por descuento de créditos, con agente y actividad. `agent_jobs` solo registra los turnos del runtime, así que el gasto de video, envíos y extracción de leads no quedaba en ningún lado. |
 | 003 | `003_drop_google_calendar.sql` | Elimina `google_calendar_integrations`. El agendado pasa a la app (`agent_calendar_events` + `/agenda`): sin OAuth, sin tokens que refrescar y sin la vulnerabilidad del `state`. |
+| 004 | `004_leads_conversation_id.sql` | `leads.conversation_id`, que faltaba en el baseline. Sin ella el outreach de LeadGen no ata los mensajes entrantes a su lead y el pipeline no se mueve. Ya está en el baseline; solo hace falta en bases creadas antes. |
 
 `000_baseline_partes/` no es una migración aparte: es el mismo baseline cortado
 en cuatro para poder pegarlo en el SQL Editor. Ver "Por qué en partes".
