@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { encryptFields } from "@/lib/crypto";
 import { getAdmin } from "@/lib/admin";
 import { checkAdmin } from "@/lib/admin-auth";
 import { auditWhatsAppLine } from "@/lib/admin-actions";
@@ -89,10 +90,10 @@ export async function PUT(req: Request) {
       user_id: request.user_id,
       provider: "whatsapp",
       agent_id: request.agent_id,
-      credentials: {
+      credentials: encryptFields({
         phone_number_id: "PENDING_SETUP",
         access_token: "PENDING_SETUP",
-      },
+      }),
       config: { phone_number },
       platform_provided: true,
       status: "active",

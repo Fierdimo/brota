@@ -1,4 +1,5 @@
 import { getAdmin } from "@/lib/admin";
+import { decryptFields } from "@/lib/crypto";
 
 // ── Resolver credenciales de un agente ────────────────────────
 //
@@ -29,7 +30,7 @@ export async function getWhatsAppCredentialsForAgent(
 
   if (!data?.credentials) return null;
 
-  const creds = data.credentials as { phone_number_id: string; access_token: string };
+  const creds = decryptFields(data.credentials as Record<string, unknown>) as unknown as { phone_number_id: string; access_token: string };
   if (!creds.phone_number_id || !creds.access_token) return null;
 
   return { credentials: creds, platformProvided: data.platform_provided || false };

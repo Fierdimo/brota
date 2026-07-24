@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { decrypt } from "@/lib/crypto";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
 import { setTelegramWebhook, getTelegramWebhookInfo, deleteTelegramWebhook } from "@/lib/channels/telegram";
@@ -21,7 +22,7 @@ export async function GET() {
     return NextResponse.json({ error: "Telegram no configurado" }, { status: 404 });
   }
 
-  const botToken = integration.credentials?.bot_token;
+  const botToken = integration.credentials?.bot_token ? decrypt(integration.credentials.bot_token) : null;
   if (!botToken) {
     return NextResponse.json({ error: "Bot token no encontrado" }, { status: 400 });
   }
@@ -55,7 +56,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Telegram no configurado" }, { status: 404 });
   }
 
-  const botToken = integration.credentials?.bot_token;
+  const botToken = integration.credentials?.bot_token ? decrypt(integration.credentials.bot_token) : null;
   if (!botToken) {
     return NextResponse.json({ error: "Bot token no encontrado" }, { status: 400 });
   }
@@ -89,7 +90,7 @@ export async function DELETE() {
     return NextResponse.json({ error: "Telegram no configurado" }, { status: 404 });
   }
 
-  const botToken = integration.credentials?.bot_token;
+  const botToken = integration.credentials?.bot_token ? decrypt(integration.credentials.bot_token) : null;
   if (!botToken) {
     return NextResponse.json({ error: "Bot token no encontrado" }, { status: 400 });
   }

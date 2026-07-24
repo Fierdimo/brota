@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { encrypt } from "@/lib/crypto";
 import { getAdmin } from "@/lib/admin";
 import { CRM_PROVIDERS } from "@/lib/crm";
 
@@ -75,8 +76,8 @@ export async function GET(req: Request) {
       .upsert({
         user_id: userId,
         provider,
-        access_token: tokenData.access_token as string,
-        refresh_token: tokenData.refresh_token as string || null,
+        access_token: encrypt(tokenData.access_token as string),
+        refresh_token: tokenData.refresh_token ? encrypt(tokenData.refresh_token as string) : null,
         expires_at: tokenData.expires_in
           ? new Date(Date.now() + (tokenData.expires_in as number) * 1000).toISOString()
           : null,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
+import { decryptFields } from "@/lib/crypto";
 import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
 import { enqueueTurnJob } from "@/lib/queue/turnJobs";
 import {
@@ -101,7 +102,7 @@ export async function POST(req: Request) {
         delivery: {
           channel: "whatsapp",
           to: msg.from,
-          credentials: whatsappData.credentials,
+          credentials: decryptFields(whatsappData.credentials as Record<string, unknown>) as unknown as { phone_number_id: string; access_token: string },
           platformProvided: whatsappData.platformProvided,
         },
       },

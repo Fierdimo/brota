@@ -1,5 +1,6 @@
 import { getAdmin } from "@/lib/admin";
 import { CRM_PROVIDERS } from "./providers";
+import { decrypt } from "@/lib/crypto";
 
 export { CRM_PROVIDERS } from "./providers";
 
@@ -112,7 +113,7 @@ async function pushToHubSpot(integration: any, contact: CrmContact) {
   const res = await fetch("https://api.hubapi.com/crm/v3/objects/contacts", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${integration.access_token}`,
+      Authorization: `Bearer ${decrypt(integration.access_token)}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -137,7 +138,7 @@ async function createHubSpotTicket(integration: any, ticket: CrmTicket) {
   const res = await fetch("https://api.hubapi.com/crm/v3/objects/tickets", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${integration.access_token}`,
+      Authorization: `Bearer ${decrypt(integration.access_token)}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
@@ -158,7 +159,7 @@ async function createHubSpotTicket(integration: any, ticket: CrmTicket) {
 // ── Pipedrive ────────────────────────────────────────────────
 
 async function pushToPipedrive(integration: any, contact: CrmContact) {
-  const res = await fetch(`https://api.pipedrive.com/v1/persons?api_token=${integration.access_token}`, {
+  const res = await fetch(`https://api.pipedrive.com/v1/persons?api_token=${decrypt(integration.access_token)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -176,7 +177,7 @@ async function pushToPipedrive(integration: any, contact: CrmContact) {
 }
 
 async function createPipedriveDeal(integration: any, contact: CrmContact) {
-  const res = await fetch(`https://api.pipedrive.com/v1/deals?api_token=${integration.access_token}`, {
+  const res = await fetch(`https://api.pipedrive.com/v1/deals?api_token=${decrypt(integration.access_token)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

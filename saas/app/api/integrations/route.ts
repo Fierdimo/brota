@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { encryptFields } from "@/lib/crypto";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
 
@@ -81,7 +82,7 @@ export async function POST(req: Request) {
     user_id: user.id,
     provider,
     agent_id: agent_id || null,
-    credentials,
+    credentials: encryptFields(credentials),
     config: config || {},
     status: "active",
     last_verified_at: new Date().toISOString(),

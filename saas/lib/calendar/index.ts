@@ -1,4 +1,5 @@
 import { getAdmin } from "@/lib/admin";
+import { encrypt, decrypt } from "@/lib/crypto";
 
 export type CalendarEventConfig = {
   enabled: boolean;
@@ -79,7 +80,7 @@ async function refreshAccessToken(integration: GoogleCalendarIntegration): Promi
     const now = new Date();
     const bufferMs = 5 * 60 * 1000;
     if (expiry.getTime() > now.getTime() + bufferMs) {
-      return integration.access_token;
+      return decrypt(integration.access_token);
     }
   }
 
@@ -90,7 +91,7 @@ async function refreshAccessToken(integration: GoogleCalendarIntegration): Promi
     body: new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID || "",
       client_secret: process.env.GOOGLE_CLIENT_SECRET || "",
-      refresh_token: integration.refresh_token,
+      refresh_token: decrypt(integration.refresh_token),
       grant_type: "refresh_token",
     }),
   });
@@ -108,7 +109,7 @@ async function refreshAccessToken(integration: GoogleCalendarIntegration): Promi
   // Update in DB
   await getAdmin()
     .from("google_calendar_integrations")
-    .update({ access_token: newToken, token_expiry: newExpiry, updated_at: new Date().toISOString() })
+    .update({ access_token: encrypt(newToken), token_expiry: newExpiry, updated_at: new Date().toISOString() })
     .eq("id", integration.id);
 
   return newToken;

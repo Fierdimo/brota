@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
+import { decrypt } from "@/lib/crypto";
 import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
 import { enqueueTurnJob } from "@/lib/queue/turnJobs";
 import { parseTelegramMessage } from "@/lib/channels/telegram";
@@ -115,7 +116,8 @@ async function getTelegramBotToken(userId: string, agentId: string) {
     .eq("status", "active")
     .maybeSingle()).data;
 
-  return (data?.credentials as { bot_token: string })?.bot_token || null;
+  const raw = (data?.credentials as { bot_token?: string })?.bot_token;
+  return raw ? decrypt(raw) : null;
 }
 
 async function agentHasChannel(agentId: string, channel: string) {
