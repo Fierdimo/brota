@@ -204,13 +204,28 @@ export function formatEventDate(iso: string): string {
 
 export function buildCalendarStateBlock(
   state: CalendarCaseState,
-  created?: { eventUrl?: string; startsAt: string; simulated: boolean } | null
+  created?: { startsAt: string; simulated: boolean } | null,
+  /** Horario pedido pero ya ocupado por otra cita. */
+  ocupado?: string | null
 ): string | null {
+  // Va antes que `created`: si el horario estaba tomado no se creó nada, y el
+  // agente tiene que ofrecer otro en vez de quedarse callado. Sin este bloque,
+  // el cliente se iba esperando una confirmación que nunca llegaba.
+  if (ocupado) {
+    return `## Estado de la agenda (generado por el sistema — el cliente NO ve este bloque)
+
+✗ NO se agendó: ya hay otra cita a esa hora (${formatEventDate(ocupado)}).
+
+### Tu tarea en ESTE mensaje
+Decile que ese horario ya está tomado y ofrecele dos o tres alternativas
+concretas cerca de lo que pidió. No confirmes nada: todavía no hay cita.`;
+  }
+
   if (created) {
     return `## Estado de la agenda (generado por el sistema — el cliente NO ve este bloque)
 
-✓ EL EVENTO YA ESTÁ CREADO en el calendario para el ${formatEventDate(created.startsAt)}.${
-      created.simulated ? "\n(Modo prueba: no se tocó el calendario real. Respondé igual como si estuviera agendado.)" : ""
+✓ LA CITA YA ESTÁ AGENDADA para el ${formatEventDate(created.startsAt)}.${
+      created.simulated ? "\n(Modo prueba: queda marcada como prueba y no ocupa un horario real. Respondé igual como si estuviera agendada.)" : ""
     }
 
 ### Tu tarea en ESTE mensaje

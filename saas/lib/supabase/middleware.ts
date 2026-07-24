@@ -34,7 +34,7 @@ export async function updateSession(request: NextRequest) {
   const path = request.nextUrl.pathname;
   // `/planes` queda fuera a propósito: es la página de precios y tiene que
   // poder verse sin cuenta.
-  const protectedPaths = ["/dashboard", "/agents", "/leads", "/settings", "/support-tickets"];
+  const protectedPaths = ["/dashboard", "/agents", "/leads", "/agenda", "/settings", "/support-tickets"];
   const isProtected = protectedPaths.some((p) => path.startsWith(p));
 
   if (!user && isProtected) {

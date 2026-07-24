@@ -21,7 +21,6 @@ import {
   extractCalendarState,
   buildCalendarStateBlock,
   findUpcomingEventForConversation,
-  recordCalendarEvent,
   IDLE_CALENDAR_STATE,
 } from "@/lib/calendar/intent";
 import { callLLM, newUsage, totalTokens, usageCostCents, OVERLOADED_MESSAGE, type ChatMessage } from "@/lib/ai/llm";
@@ -456,9 +455,11 @@ export async function runAgent(
           ? await findUpcomingEventForConversation(options.conversationId)
           : null;
 
-        let created: { eventUrl?: string; startsAt: string; simulated: boolean } | null = existingEvent
-          ? { eventUrl: existingEvent.event_url ?? undefined, startsAt: existingEvent.starts_at, simulated: existingEvent.is_test }
+        let created: { startsAt: string; simulated: boolean } | null = existingEvent
+          ? { startsAt: existingEvent.starts_at, simulated: existingEvent.is_test }
           : null;
+        /** Horario pedido pero ya ocupado. El agente tiene que ofrecer otro. */
+        let ocupado: string | null = null;
 
         const calState = existingEvent ? null : await extractCalendarState(conversation, { usage });
 
@@ -467,43 +468,33 @@ export async function runAgent(
           const endsAt = new Date(new Date(calState.date).getTime() + duration * 60 * 1000).toISOString();
           const summary = calState.summary || "Reunión";
 
-          if (isTest) {
-            // El calendario es de verdad y es del dueño: una prueba no lo ensucia.
-            await recordCalendarEvent({
+          // Un solo camino: la agenda es nuestra, así que la prueba se marca
+          // `is_test` y no ensucia la del dueño ni bloquea horarios reales.
+          const res = await createCalendarEvent(
+            userId,
+            { summary, start: calState.date, end: endsAt, location: calState.location || undefined },
+            agentId,
+            {
               conversationId: options?.conversationId ?? null,
-              agentId, userId, summary, startsAt: calState.date, endsAt, isTest: true,
-            });
-            created = { startsAt: calState.date, simulated: true };
-            eventCreated = true;
-          } else {
-            const res = await createCalendarEvent(userId, {
-              summary,
-              description: calState.location
-                ? `Agendado por el agente.\nLugar: ${calState.location}`
-                : "Agendado por el agente.",
-              start: calState.date,
-              end: endsAt,
-              attendees: calState.attendees || undefined,
-              location: calState.location || undefined,
-            }, agentId);
-
-            if (res.success) {
-              await recordCalendarEvent({
-                conversationId: options?.conversationId ?? null,
-                agentId, userId, summary,
-                googleEventId: res.eventId, eventUrl: res.eventUrl,
-                startsAt: calState.date, endsAt,
-              });
-              created = { eventUrl: res.eventUrl, startsAt: calState.date, simulated: false };
-              eventCreated = true;
-            } else {
-              // Si Google falla, el agente no puede confirmar nada.
-              console.error("[runtime] Calendar create failed:", res.error);
+              isTest,
+              defaultDuration: duration,
             }
+          );
+
+          if (res.success) {
+            created = { startsAt: res.startsAt, simulated: isTest };
+            eventCreated = true;
+          } else if (res.conflict) {
+            // El horario está tomado. Se le dice al agente para que ofrezca
+            // otro, en vez de callar y dejar al cliente esperando una
+            // confirmación que nunca va a llegar.
+            ocupado = res.conflict.starts_at;
+          } else {
+            console.error("[runtime] No se pudo agendar:", res.error);
           }
         }
 
-        const block = buildCalendarStateBlock(calState ?? { ...IDLE_CALENDAR_STATE }, created);
+        const block = buildCalendarStateBlock(calState ?? { ...IDLE_CALENDAR_STATE }, created, ocupado);
         if (block) systemPrompt = injectIntoSystemPrompt(systemPrompt, block);
       }
     } catch (calError) {

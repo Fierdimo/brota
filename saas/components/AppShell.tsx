@@ -29,7 +29,7 @@ const NO_SHELL_PATHS = ["/admin"];
  * ("Iniciar sesión") durante ~900ms antes de acomodarse — parecía que la
  * navegación había fallado o que te habías deslogueado.
  */
-const MIDDLEWARE_PROTECTED = ["/dashboard", "/agents", "/leads", "/settings", "/support-tickets"];
+const MIDDLEWARE_PROTECTED = ["/dashboard", "/agents", "/leads", "/agenda", "/settings", "/support-tickets"];
 
 /**
  * Rutas que exigen tener el negocio cargado.
@@ -43,7 +43,7 @@ const MIDDLEWARE_PROTECTED = ["/dashboard", "/agents", "/leads", "/settings", "/
  * `/planes` queda afuera a propósito: alguien sin suscripción tiene que poder
  * llegar a contratar sin que lo manden a llenar un formulario primero.
  */
-const NEEDS_BUSINESS = ["/dashboard", "/agents", "/leads", "/support-tickets"];
+const NEEDS_BUSINESS = ["/dashboard", "/agents", "/leads", "/agenda", "/support-tickets"];
 
 type NavItem = { href: string; label: string; icon: IconName; badge?: "tickets" };
 type NavSection = { title: string; items: NavItem[] };
@@ -55,6 +55,7 @@ const SECTIONS: NavSection[] = [
       { href: "/dashboard", label: "Inicio", icon: "dashboard" },
       { href: "/support-tickets", label: "Tickets", icon: "tickets", badge: "tickets" },
       { href: "/leads", label: "Pipeline", icon: "pipeline" },
+      { href: "/agenda", label: "Agenda", icon: "calendar" },
     ],
   },
   {
