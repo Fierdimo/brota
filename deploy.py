@@ -14,7 +14,11 @@ Flags útiles:
     --no-pull                no hacer git pull (deploy del código ya presente)
     --no-install             saltear pnpm install
     --no-build               (web) saltear next build
-    --install-browsers       (worker) instalar Chromium de Playwright/Puppeteer
+    --install-browsers       (worker) instalar Chromium de Playwright/Puppeteer.
+                             SOLO hace falta con el agente de Contenido encendido
+                             (CONTENT_AGENT_ENABLED=true): render de video/imagen.
+                             Con Contenido apagado NO lo pases — son ~540 MB de
+                             navegador que no se usan.
     --setup-service          (re)instalar la unit de systemd antes de reiniciar
     --no-restart             no reiniciar el servicio (solo build/install)
     --user NAME              usuario del servicio systemd (default: usuario actual)
@@ -133,6 +137,13 @@ def deploy_worker(args: argparse.Namespace) -> None:
     if args.install_browsers:
         # Chromium para Playwright (imagen) y Puppeteer (video/HyperFrames). --with-deps
         # instala libs del sistema y puede pedir sudo.
+        #
+        # Solo lo usa el agente de Contenido. Con CONTENT_AGENT_ENABLED apagado, el
+        # worker ni levanta esos polls (ver worker.ts), así que estos ~540 MB de
+        # navegador quedarían instalados para nada: no pases --install-browsers.
+        # Los paquetes npm (playwright, gsap) sí quedan en dependencies porque el
+        # código los importa aunque no se ejecuten; son ~23 MB y sacarlos rompe el
+        # build. El peso real es el navegador, y ese es opt-in.
         sh([pnpm, "exec", "playwright", "install", "--with-deps", "chromium"], cwd=saas, dry=args.dry_run)
         sh([pnpm, "exec", "puppeteer", "browsers", "install", "chrome"], cwd=saas, dry=args.dry_run)
     finish_service("worker", worker, [pnpm, "run", "start"], args)
