@@ -125,3 +125,104 @@ export function productFromPriceId(
   }
   return null;
 }
+
+// ── Servicios a medida (venta con conversación, no self-serve) ─────
+
+/**
+ * Lo que NO se compra con un botón.
+ *
+ * El plan cubre a quien quiere resolverlo solo; esto es para el que llega con
+ * un problema que no entra en un agente — integrar con su sistema, migrar un
+ * proceso, o simplemente entender por dónde empezar. Es otro tipo de cliente y
+ * otro ticket promedio, y hasta ahora no había dónde ofrecérselo.
+ *
+ * Van con contacto y no con checkout a propósito: cotizar un proyecto sin
+ * hablarlo antes es la forma más rápida de cotizarlo mal.
+ */
+export type CustomService = {
+  key: string;
+  name: string;
+  price: string;
+  description: string;
+  bullets: string[];
+};
+
+export const CUSTOM_SERVICES: CustomService[] = [
+  {
+    key: "consultoria",
+    name: "Consultoría",
+    price: "$150–$300/h",
+    description: "Una sesión para decidir qué automatizar y qué no.",
+    bullets: [
+      "Diagnóstico de procesos",
+      "Qué conviene automatizar primero",
+      "Arquitectura y elección de stack",
+      "Revisión de agentes ya andando",
+    ],
+  },
+  {
+    key: "integracion",
+    name: "API de automatización",
+    price: "$2.000–$8.000",
+    description: "Conectamos tus sistemas con lo que ya usás.",
+    bullets: [
+      "Integración con tu CRM o ERP",
+      "Webhooks y sincronización",
+      "Migración de procesos manuales",
+    ],
+  },
+  {
+    key: "proyecto",
+    name: "Proyecto a medida",
+    price: "$5.000–$20.000",
+    description: "Una app completa con agentes adentro.",
+    bullets: [
+      "Web app o dashboard propio",
+      "Agentes integrados a tu flujo",
+      "Diseño e implementación end-to-end",
+    ],
+  },
+];
+
+/**
+ * A dónde van las consultas de servicios a medida.
+ *
+ * WhatsApp primero, y no por comodidad: del otro lado puede haber un agente de
+ * Soporte de Brota atendiendo, que califica al prospecto (qué negocio tiene,
+ * qué necesita, qué presupuesto maneja) y escala a un humano recién cuando hay
+ * algo concreto. Es el mismo flujo de tickets que ya corre para los clientes
+ * — no hay que construir el filtro, hay que configurarlo.
+ *
+ * El email queda como alternativa para quien no usa WhatsApp. Si no hay
+ * ninguno seteado, la sección no se muestra: ofrecer un contacto que no llega
+ * a ningún lado es peor que no ofrecerlo.
+ *
+ * Son `NEXT_PUBLIC_` porque los links los arma el browser.
+ */
+export type ContactChannel =
+  | { kind: "whatsapp"; phone: string }
+  | { kind: "email"; email: string };
+
+export function contactChannel(): ContactChannel | null {
+  const phone = process.env.NEXT_PUBLIC_CONTACT_WHATSAPP?.replace(/[^0-9]/g, "");
+  if (phone) return { kind: "whatsapp", phone };
+
+  const email = process.env.NEXT_PUBLIC_CONTACT_EMAIL;
+  if (email) return { kind: "email", email };
+
+  return null;
+}
+
+/** Link de contacto para un servicio, con el asunto/mensaje ya puesto. */
+export function contactLinkFor(channel: ContactChannel, serviceName: string): string {
+  const intro = `Hola, me interesa ${serviceName.toLowerCase()}.`;
+
+  if (channel.kind === "whatsapp") {
+    // wa.me abre el chat con el texto cargado; el agente del otro lado arranca
+    // sabiendo por qué servicio vino y no tiene que preguntarlo.
+    return `https://wa.me/${channel.phone}?text=${encodeURIComponent(intro)}`;
+  }
+
+  const body = `${intro}\n\nContame de tu negocio y qué necesitás resolver:\n`;
+  return `mailto:${channel.email}?subject=${encodeURIComponent(`Consulta: ${serviceName}`)}&body=${encodeURIComponent(body)}`;
+}

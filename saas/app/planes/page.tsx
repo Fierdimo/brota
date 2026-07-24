@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { PLAN, TOKEN_PACKS } from "@/lib/plans";
+import { PLAN, TOKEN_PACKS, CUSTOM_SERVICES, contactChannel, contactLinkFor } from "@/lib/plans";
 import {
-  Card, CardHeader, CardBody, Button, Badge, Banner, Progress,
+  Card, CardHeader, CardBody, Button, ButtonLink, Badge, Banner, Progress,
   Icon, PageHeader, Skeleton,
 } from "@/components/ui";
 
@@ -114,6 +114,7 @@ export default function PlanesPage() {
   }
 
   const pct = balance?.percentage ?? 0;
+  const contact = contactChannel();
 
   return (
     <div className="wrap stack-lg" style={{ maxWidth: 900 }}>
@@ -271,6 +272,61 @@ export default function PlanesPage() {
             </div>
           </CardBody>
         </Card>
+      )}
+
+      {/* ── Servicios a medida ────────────────────────────────────────
+          Va al final y con otro peso visual a propósito: la acción principal de
+          esta página sigue siendo contratar o recargar. Esto es para el
+          visitante que llega con un problema que no entra en un agente, y que
+          hasta ahora se iba sin nada que ofrecerle. */}
+      {contact && (
+        <div className="stack" style={{ marginTop: "var(--sp-6)" }}>
+          <div style={{ textAlign: "center" }}>
+            <h2 style={{ fontSize: "var(--fs-lg)" }}>¿Necesitás algo a medida?</h2>
+            <p className="text-sm muted" style={{ maxWidth: 520, margin: "6px auto 0" }}>
+              No todo entra en un agente. Si tenés un proceso propio, un sistema con el
+              que integrarte, o simplemente no sabés por dónde empezar, lo hablamos.
+            </p>
+          </div>
+
+          <div className="grid-auto" style={{ ["--min" as string]: "260px" }}>
+            {CUSTOM_SERVICES.map((s) => (
+              <Card key={s.key} className="stack">
+                <div>
+                  <div className="strong" style={{ fontSize: "var(--fs-md)" }}>{s.name}</div>
+                  <div style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>{s.price}</div>
+                  <div className="text-sm muted" style={{ marginTop: 4 }}>{s.description}</div>
+                </div>
+
+                <ul className="feature-list" style={{ flex: 1 }}>
+                  {s.bullets.map((b) => (
+                    <li key={b}><Icon name="check" size={12} strokeWidth={2.4} />{b}</li>
+                  ))}
+                </ul>
+
+                {/* mailto y no un checkout: cotizar sin hablarlo antes es la
+                    forma más rápida de cotizarlo mal. El asunto va prellenado
+                    para que la consulta llegue ya clasificada. */}
+                {/* WhatsApp y no un checkout: cotizar sin hablarlo antes es la
+                    forma más rápida de cotizarlo mal. El mensaje va prellenado
+                    para que del otro lado ya sepan por qué servicio vino. */}
+                <ButtonLink
+                  href={contactLinkFor(contact, s.name)}
+                  variant="ghost"
+                  block
+                  icon={contact.kind === "whatsapp" ? "messageSquare" : "send"}
+                >
+                  {contact.kind === "whatsapp" ? "Consultar por WhatsApp" : "Consultar"}
+                </ButtonLink>
+              </Card>
+            ))}
+          </div>
+
+          <p className="text-xs muted" style={{ textAlign: "center" }}>
+            Los precios son rangos: dependen del alcance y lo cerramos después de
+            entender el caso.
+          </p>
+        </div>
       )}
 
       {!user && !loading && (
