@@ -383,7 +383,56 @@ end-to-end primero, con la provisión asistida por admin del back-office.
 
 ---
 
-## 10. Riesgos
+## 10. Pendientes
+
+Lo que quedó abierto al cerrar las seis fases.
+
+### Bot de calificación de prospectos — **pendiente**
+
+`/planes` ofrece consultoría, integraciones y proyectos a medida, con un CTA que
+abre WhatsApp. Del otro lado hoy no hay nadie: el link lleva al número que se
+configure y contesta un humano.
+
+La idea es que atienda **un agente de Soporte de Brota**, que califique al
+prospecto antes de pasarlo. Y lo importante: **no hay que construirlo, hay que
+configurarlo.** El runtime ya hace exactamente eso:
+
+1. Conversa y extrae estado de lo que dice el cliente (`extractTicketState`)
+2. Pide un dato por mensaje hasta entender el caso
+3. Cuando hay algo concreto, crea el ticket y avisa al dueño
+   (`notifyOwnerOfTicket`) — **ese paso ES el handoff al humano**
+
+Lo que falta:
+
+- [ ] Una línea de WhatsApp propia para Brota
+- [ ] Un agente de Soporte en la cuenta de Brota, con esa línea conectada
+- [ ] Un `brief` que le diga qué calificar: rubro del negocio, qué necesita,
+      urgencia y presupuesto — y que escale recién cuando eso esté claro
+- [ ] Setear `NEXT_PUBLIC_CONTACT_WHATSAPP` con ese número
+
+Vale la pena por dos motivos además del filtrado: es el mejor caso de demo
+posible (el prospecto *usa* el producto mientras pregunta por él), y cualquier
+fricción que encontremos ahí la están sufriendo también los clientes.
+
+Ojo con una cosa: el agente atiende **prospectos**, no clientes. El prompt de
+soporte asume que quien escribe ya es cliente del negocio; el `brief` tiene que
+corregir eso o va a responder como si el prospecto ya hubiera comprado.
+
+### Otros
+
+- [ ] **Gate de onboarding**: redirigir a `/negocio` si no hay negocio. Hoy
+      alguien que se registra cae en `/agents` vacío sin entender que el negocio
+      va primero.
+- [ ] **Documentos del negocio vs. de la campaña** separados en la UI del
+      agente. El backend ya distingue; la pantalla todavía no.
+- [ ] **Panel de gasto por agente** (sugerencia S3). Los datos están en
+      `agent_jobs` (`agent_id` + `credit_cost`); falta la pantalla.
+- [ ] **Precio definitivo del plan**: $199/200.000 créditos es placeholder.
+- [ ] **Publicación en redes** (tanda 2): las tablas ya están en el baseline.
+
+---
+
+## 11. Riesgos
 
 - **Stripe**: ~~migrar suscripciones vivas~~ — descartado. Las suscripciones que
   existen son de desarrollo y se pueden tirar, así que solo hay que crear el

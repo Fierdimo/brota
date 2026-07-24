@@ -115,6 +115,11 @@ export default function PlanesPage() {
 
   const pct = balance?.percentage ?? 0;
   const contact = contactChannel();
+  // En desarrollo la sección se muestra igual aunque falte el contacto, con el
+  // aviso de qué setear. Ocultarla del todo hacía que el error se viviera como
+  // "no aparece la card" sin ninguna pista de por qué.
+  const isDev = process.env.NODE_ENV !== "production";
+  const showServices = !!contact || isDev;
 
   return (
     <div className="wrap stack-lg" style={{ maxWidth: 900 }}>
@@ -279,7 +284,7 @@ export default function PlanesPage() {
           esta página sigue siendo contratar o recargar. Esto es para el
           visitante que llega con un problema que no entra en un agente, y que
           hasta ahora se iba sin nada que ofrecerle. */}
-      {contact && (
+      {showServices && (
         <div className="stack" style={{ marginTop: "var(--sp-6)" }}>
           <div style={{ textAlign: "center" }}>
             <h2 style={{ fontSize: "var(--fs-lg)" }}>¿Necesitás algo a medida?</h2>
@@ -288,6 +293,16 @@ export default function PlanesPage() {
               que integrarte, o simplemente no sabés por dónde empezar, lo hablamos.
             </p>
           </div>
+
+          {!contact && (
+            <Banner tone="warn" title="Falta configurar el contacto">
+              Esta sección no se muestra en producción hasta que definas{" "}
+              <code>NEXT_PUBLIC_CONTACT_WHATSAPP</code> (o{" "}
+              <code>NEXT_PUBLIC_CONTACT_EMAIL</code>) en <code>.env.local</code>. Acordate
+              de reiniciar el dev server: las variables <code>NEXT_PUBLIC_</code> se
+              inyectan al compilar, no se releen solas.
+            </Banner>
+          )}
 
           <div className="grid-auto" style={{ ["--min" as string]: "260px" }}>
             {CUSTOM_SERVICES.map((s) => (
@@ -310,14 +325,18 @@ export default function PlanesPage() {
                 {/* WhatsApp y no un checkout: cotizar sin hablarlo antes es la
                     forma más rápida de cotizarlo mal. El mensaje va prellenado
                     para que del otro lado ya sepan por qué servicio vino. */}
-                <ButtonLink
-                  href={contactLinkFor(contact, s.name)}
-                  variant="ghost"
-                  block
-                  icon={contact.kind === "whatsapp" ? "messageSquare" : "send"}
-                >
-                  {contact.kind === "whatsapp" ? "Consultar por WhatsApp" : "Consultar"}
-                </ButtonLink>
+                {contact ? (
+                  <ButtonLink
+                    href={contactLinkFor(contact, s.name)}
+                    variant="ghost"
+                    block
+                    icon={contact.kind === "whatsapp" ? "messageSquare" : "send"}
+                  >
+                    {contact.kind === "whatsapp" ? "Consultar por WhatsApp" : "Consultar"}
+                  </ButtonLink>
+                ) : (
+                  <Button variant="ghost" block disabled>Sin contacto configurado</Button>
+                )}
               </Card>
             ))}
           </div>
