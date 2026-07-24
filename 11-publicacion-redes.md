@@ -122,7 +122,9 @@ y facturas de servicios.
       compromete a nada.
 
       Esto vale más que cualquier blog: los requisitos varían por país y esa
-      pantalla es la fuente real.
+      pantalla es la fuente real. La documentación para desarrolladores **no
+      lista los documentos** — remite al Business Help Center, y esa página
+      exige sesión iniciada, así que no hay forma de verla desde afuera.
 
 - [ ] **Si no alcanza**: matrícula mercantil como **persona natural comerciante**
       en la Cámara de Comercio. Da un documento a nombre del establecimiento, es
@@ -139,9 +141,43 @@ y facturas de servicios.
 | Grabar el screencast | **No** |
 | **Abrirlo a clientes** | **Sí** — Advanced Access lo exige |
 
-Standard Access funciona con Páginas donde vos tenés rol. O sea: se puede
-terminar todo, probarlo de punta a punta y dejarlo listo. Lo único que espera la
-verificación es el último paso.
+Esto está **confirmado en la documentación oficial**, no inferido:
+
+> "Apps requesting advanced level access to permissions must complete Business
+> Verification. **Exception: if your app is only used by people with roles on the
+> app itself, verification isn't necessary.**"
+> — [Business Verification, Meta for Developers](https://developers.facebook.com/documentation/development/release/business-verification)
+
+O sea: se puede terminar todo, probarlo de punta a punta y dejarlo listo. Lo
+único que espera la verificación es abrirlo a clientes.
+
+---
+
+## 5 bis. Access Verification — pregunta abierta ⚠️
+
+Además de la Business Verification y del App Review, existe una tercera cosa:
+**Access Verification**, que determina si el negocio opera como **Tech Provider**.
+
+> "Access verification is the process Facebook uses to determine if a business
+> operates as a Tech Provider. When an app created by a business calls certain
+> endpoints, the system checks whether the user has a role on the app. If not, it
+> verifies the business's Tech Provider status. **Access verification is
+> independent of App Review.**"
+> — [Access Verification, Meta for Developers](https://developers.facebook.com/documentation/development/release/access-verification)
+
+Lo que **no** pude determinar: a qué endpoints aplica. La documentación no lo
+dice y casi todo lo que se encuentra afuera está atado a WhatsApp, no a
+publicación en Páginas o Instagram.
+
+**Por qué importa más allá de redes**: Brota ya provisiona líneas de WhatsApp a
+sus usuarios (`whatsapp_line_requests`, aprobación por admin). Eso es
+exactamente el perfil de un ISV, y hay referencias a que los ISVs debían
+inscribirse al Tech Provider Program antes de junio de 2025. Si aplica, sería un
+tema **de la función que ya está en el producto**, no del futuro.
+
+- [ ] Averiguar si Access Verification / Tech Provider aplica al caso de Brota,
+      tanto para WhatsApp como para publicación en redes. La consola de Meta
+      avisa al admin del negocio cuando hace falta.
 
 ---
 
@@ -187,8 +223,14 @@ demás la espera.
 
 ## Fuentes
 
-- [Publish Content using the Instagram Platform — Meta](https://developers.facebook.com/docs/instagram-platform/content-publishing/)
-- [Pages API: Posts — Meta](https://developers.facebook.com/docs/pages-api/posts)
+Oficiales de Meta (mandan sobre todo lo demás):
+
+- [Business Verification — Meta for Developers](https://developers.facebook.com/documentation/development/release/business-verification)
+- [Access Verification — Meta for Developers](https://developers.facebook.com/documentation/development/release/access-verification)
+- [Publish Content using the Instagram Platform](https://developers.facebook.com/docs/instagram-platform/content-publishing/)
+- [Pages API: Posts](https://developers.facebook.com/docs/pages-api/posts)
+
+De terceros (útiles para tiempos y motivos de rechazo, no para requisitos):
 - [Meta Advanced Access: Which Permissions Need App Review](https://singhamandeep.com/what-is-meta-advanced-access/)
 - [Meta App Review Screencast Guide (2026)](https://singhamandeep.com/meta-app-review-screencast-why-your-demo-video-gets-rejected-2026/)
 - [Meta Verification Documents: What Gets Accepted (2026)](https://singhamandeep.com/meta-business-verification-documents-required/)
