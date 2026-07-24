@@ -63,19 +63,6 @@ export function ContentConfig({ config, onChange }: { config: Record<string, unk
           style={INPUT_STYLE}
         />
       </div>
-      <div>
-        <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Tono</label>
-        <select
-          value={(config.tone as string) || "profesional"}
-          onChange={(e) => onChange({ ...config, tone: e.target.value })}
-          style={INPUT_STYLE}
-        >
-          <option value="profesional">Profesional</option>
-          <option value="casual">Casual</option>
-          <option value="amigable">Amigable</option>
-          <option value="formal">Formal</option>
-        </select>
-      </div>
       <div className="field-wide">
         <label style={{ display: "block", fontSize: 13, marginBottom: 4 }}>Plataformas</label>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

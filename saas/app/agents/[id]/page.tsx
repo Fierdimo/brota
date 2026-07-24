@@ -53,6 +53,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   const [config, setConfig] = useState<Record<string, unknown>>({});
   const [name, setName] = useState("");
   const [brief, setBrief] = useState("");
+  const [businessTone, setBusinessTone] = useState("profesional");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -74,6 +75,12 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
       setConfig(data.agent.config || {});
       setName(data.agent.name);
       setBrief(data.agent.brief || "");
+
+      // Para poder decir de qué tono hereda el agente cuando no define el suyo.
+      fetch("/api/business")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d?.business?.tone) setBusinessTone(d.business.tone); })
+        .catch(() => {});
 
       const statsRes = await fetch(`/api/agents/${id}/run`);
       if (statsRes.ok) {
@@ -326,6 +333,18 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                     <Link href="/negocio">Los datos del negocio</Link> se configuran aparte
                     y los comparten todos tus agentes.
                   </p>
+
+                  <div style={{ marginTop: "var(--sp-4)" }}>
+                    <ToneField
+                      value={config.tone as string | undefined}
+                      businessTone={businessTone}
+                      onChange={(v) => {
+                        const next = { ...config };
+                        if (v) next.tone = v; else delete next.tone;
+                        setConfig(next);
+                      }}
+                    />
+                  </div>
                 </CardBody>
               </Card>
 
@@ -476,6 +495,18 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
                 <Link href="/negocio">Los datos del negocio</Link> los comparten todos
                 tus agentes.
               </p>
+
+              <div style={{ marginTop: "var(--sp-4)" }}>
+                <ToneField
+                  value={config.tone as string | undefined}
+                  businessTone={businessTone}
+                  onChange={(v) => {
+                    const next = { ...config };
+                    if (v) next.tone = v; else delete next.tone;
+                    setConfig(next);
+                  }}
+                />
+              </div>
             </CardBody>
           </Card>
 
@@ -594,6 +625,63 @@ function Metric({ label, value, icon }: { label: string; value: string; icon: "z
         {label}
       </div>
       <div className="metric tnum">{value}</div>
+    </div>
+  );
+}
+
+/** Los mismos que ofrece /negocio. */
+const TONES = ["profesional", "cercano", "divertido", "formal", "directo"];
+
+/**
+ * Tono de ESTE agente, con herencia del negocio.
+ *
+ * El negocio define la voz por defecto, pero no todos los agentes hablan igual:
+ * uno de Contenido para TikTok y uno de Soporte para PQR comparten el negocio y
+ * no el tono. Heredar es el default para no obligar a elegir en cada agente
+ * cuando la voz sí es una sola.
+ */
+function ToneField({
+  value,
+  businessTone,
+  onChange,
+}: {
+  value: string | undefined;
+  businessTone: string;
+  onChange: (v: string | undefined) => void;
+}) {
+  return (
+    <div>
+      <label className="text-sm secondary strong" style={{ display: "block", marginBottom: 6 }}>
+        Tono
+      </label>
+      <div className="cluster" style={{ gap: "var(--sp-2)" }}>
+        <button
+          type="button"
+          onClick={() => onChange(undefined)}
+          aria-pressed={!value}
+          className={`btn btn-sm ${!value ? "" : "btn-ghost"}`}
+          style={{ borderRadius: "var(--radius-full)" }}
+        >
+          Como el negocio ({businessTone})
+        </button>
+        {TONES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => onChange(t)}
+            aria-pressed={value === t}
+            className={`btn btn-sm ${value === t ? "" : "btn-ghost"}`}
+            style={{ borderRadius: "var(--radius-full)", textTransform: "capitalize" }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs muted" style={{ marginTop: 4 }}>
+        {value
+          ? "Este agente habla distinto del resto."
+          : "Hereda la voz definida en Mi negocio."}
+      </p>
     </div>
   );
 }

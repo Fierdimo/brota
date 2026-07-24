@@ -1,5 +1,5 @@
 import { getAdmin } from "@/lib/admin";
-import { getAgentPrompt, initAgentPrompt, renderTemplate } from "@/lib/prompts";
+import { getAgentPrompt, initAgentPrompt, renderTemplate, agentConfigToVars } from "@/lib/prompts";
 import { incrementAgentUsage } from "@/lib/agents";
 import { buildKnowledgeContext, injectIntoSystemPrompt, injectBriefIntoSystemPrompt } from "@/lib/knowledge/inject";
 import { getBusiness, businessToVars, buildBusinessProfileBlock } from "@/lib/business";
@@ -254,7 +254,34 @@ export async function runAgent(
   // llamador las sacaba de `agent.config`, donde estaban duplicadas por agente
   // y se desincronizaban solas.
   const business = await getBusiness(userId);
-  const varsWithBusiness = { ...businessToVars(business), ...vars };
+
+  const { data: agentRow } = await getAdmin()
+    .from("agents")
+    .select("brief, config")
+    .eq("id", agentId)
+    .maybeSingle();
+  const agentConfig = (agentRow?.config ?? {}) as Record<string, unknown>;
+
+  /**
+   * Precedencia: negocio → agente → llamador.
+   *
+   * El agente pisa al negocio porque no todos hablan igual: un agente de
+   * Contenido para TikTok y uno de Soporte para PQR comparten el negocio pero
+   * no el tono. Lo que el agente no define, lo hereda.
+   *
+   * Se descartan los vacíos del llamador: antes `/api/v1/agent` mandaba
+   * `business_name: ""` leyéndolo de `agent.config`, donde ya no vive, y ese
+   * string vacío PISABA el nombre real del negocio. El prompt salía con "Sos el
+   * asistente de , un negocio de  en ".
+   */
+  const callerVars = Object.fromEntries(
+    Object.entries(vars).filter(([, v]) => v !== "" && v != null)
+  );
+  const varsWithBusiness = {
+    ...businessToVars(business),
+    ...agentConfigToVars(agentConfig),
+    ...callerVars,
+  };
   let systemPrompt = renderTemplate(prompt.system_prompt, varsWithBusiness);
 
   // Perfil del negocio, antes que nada: es el marco de todo lo demás.
@@ -278,11 +305,6 @@ export async function runAgent(
 
   // 2b1. El encargo de ESTA campaña, al final: es lo más específico que hay, así
   // que tiene que poder pisar tanto al perfil como al conocimiento general.
-  const { data: agentRow } = await getAdmin()
-    .from("agents")
-    .select("brief")
-    .eq("id", agentId)
-    .maybeSingle();
   if (agentRow?.brief) {
     systemPrompt = injectBriefIntoSystemPrompt(systemPrompt, agentRow.brief as string);
   }

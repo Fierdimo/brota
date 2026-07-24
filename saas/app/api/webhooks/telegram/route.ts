@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
 import { enqueueTurnJob } from "@/lib/queue/turnJobs";
-import { agentConfigToVars } from "@/lib/prompts";
 import { parseTelegramMessage } from "@/lib/channels/telegram";
 
 // POST: Mensaje entrante de Telegram
@@ -68,10 +67,8 @@ export async function POST(req: Request) {
       channel: "telegram",
       payload: {
         type: agent.type,
-        // Todo agent.config (incluidos arrays como topics/platforms/focus_areas, no solo
-        // los 6 campos genéricos) llega como vars — ver el comentario equivalente en el
-        // webhook de WhatsApp.
-        vars: { tone: "profesional", ...agentConfigToVars(agent.config) },
+        // Vacío: runAgent arma las vars desde el negocio y la config del agente.
+        vars: {},
         userMessage: msg.text,
         conversation,
         delivery: { channel: "telegram", to: msg.chatId, botToken },

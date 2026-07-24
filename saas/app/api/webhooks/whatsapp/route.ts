@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getAdmin } from "@/lib/admin";
 import { getOrCreateConversation, saveMessage } from "@/lib/conversations";
 import { enqueueTurnJob } from "@/lib/queue/turnJobs";
-import { agentConfigToVars } from "@/lib/prompts";
 import {
   verifyWhatsAppWebhook,
   parseWhatsAppMessage,
@@ -93,10 +92,10 @@ export async function POST(req: Request) {
       channel: "whatsapp",
       payload: {
         type: agent.type,
-        // Todo agent.config (incluidos arrays como topics/platforms/focus_areas, no solo
-        // los 6 campos genéricos) llega como vars — antes solo los tipos support/leadgen
-        // recibían configuración propia por este canal.
-        vars: { tone: "profesional", ...agentConfigToVars(agent.config) },
+        // Vacío: runAgent arma las vars desde el negocio y la config del agente.
+        // Antes acá se fijaba `tone: "profesional"`, que pisaba el tono elegido
+        // en el negocio para todo lo que entrara por este canal.
+        vars: {},
         userMessage: msg.text,
         conversation,
         delivery: {

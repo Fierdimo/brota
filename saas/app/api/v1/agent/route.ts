@@ -76,14 +76,10 @@ export async function POST(req: Request) {
       agent.id,
       agent.user_id,
       agent.type,
-      {
-        business_name: String(agent.config?.business_name || ""),
-        business_type: String(agent.config?.business_type || ""),
-        city: String(agent.config?.city || ""),
-        tone: String(agent.config?.tone || "profesional"),
-        business_hours: String(agent.config?.business_hours || ""),
-        welcome_message: String(agent.config?.welcome_message || ""),
-      },
+      // Sin vars propias: runAgent resuelve negocio → config del agente. Antes
+      // acá se leían business_name/type/city de `agent.config`, donde ya no
+      // viven, así que llegaban vacíos y PISABAN los del negocio.
+      {},
       message,
       { conversationId: convId }
     );
