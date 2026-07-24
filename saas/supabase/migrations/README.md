@@ -6,6 +6,7 @@
 |---|---------|----------|
 | 000 | `000_baseline.sql` | **Baseline.** Esquema completo del modelo "un negocio, agentes ilimitados, pool único". Dropea el modelo anterior. |
 | 001 | `001_grants_authenticated.sql` | GRANTs para el rol `authenticated`, que faltaban en la primera versión del baseline. Ya está incorporada al baseline: solo hace falta en bases creadas antes. |
+| 002 | `002_credit_ledger.sql` | Tabla `credit_ledger`: una fila por descuento de créditos, con agente y actividad. `agent_jobs` solo registra los turnos del runtime, así que el gasto de video, envíos y extracción de leads no quedaba en ningún lado. |
 
 `000_baseline_partes/` no es una migración aparte: es el mismo baseline cortado
 en cuatro para poder pegarlo en el SQL Editor. Ver "Por qué en partes".

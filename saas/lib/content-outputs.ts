@@ -373,7 +373,7 @@ export async function generateOutput(params: {
     const script = format === "avatar_video" ? scriptToAvatarText(parsed.script_scenes) : scriptToVisualPrompt(parsed.script_scenes);
     const job = await provider.start({ script, durationSeconds: duration });
     providerJobId = job.providerJobId;
-    const deduction = await deductCredits(userId, estimatedCredits, { agentId: agent.id });
+    const deduction = await deductCredits(userId, estimatedCredits, { agentId: agent.id, operation: format });
     if (!deduction.success) {
       console.error(`[content-outputs] No se pudo descontar créditos de video para user ${userId}:`, deduction.error);
     }

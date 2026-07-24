@@ -39,6 +39,13 @@ type Balance = {
   purchasedCredits: number;
 };
 
+type Usage = {
+  total: number;
+  days: number;
+  byAgent: { agentId: string | null; name: string; credits: number }[];
+  byOperation: { operation: string; credits: number }[];
+};
+
 type CreditHistoryItem = {
   month: string;
   credits_used: number;
@@ -57,6 +64,7 @@ export default function PlanesPage() {
   const [active, setActive] = useState(false);
   const [balance, setBalance] = useState<Balance | null>(null);
   const [history, setHistory] = useState<CreditHistoryItem[]>([]);
+  const [usage, setUsage] = useState<Usage | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => { load(); }, []);
@@ -67,16 +75,18 @@ export default function PlanesPage() {
     setUser(user);
 
     if (user) {
-      const [subRes, balRes, histRes] = await Promise.all([
+      const [subRes, balRes, histRes, useRes] = await Promise.all([
         fetch("/api/subscriptions"),
         fetch("/api/credit-balances"),
         fetch("/api/credit-history"),
+        fetch("/api/credit-usage?days=30"),
       ]);
       const subData = await subRes.json();
       setSubscription(subData.subscription ?? null);
       setActive(!!subData.active);
       if (balRes.ok) setBalance((await balRes.json()).balance ?? null);
       if (histRes.ok) setHistory((await histRes.json()).history || []);
+      if (useRes.ok) setUsage(await useRes.json());
     }
     setLoading(false);
   }
@@ -191,6 +201,37 @@ export default function PlanesPage() {
               </div>
             </CardBody>
           </Card>
+
+          {/* ── En qué se fue ──────────────────────────────────────────
+              Con una bolsa compartida, ver el total gastado no alcanza: hay que
+              poder decir cuál de los agentes se lo llevó. Si no, la única
+              reacción posible ante un consumo alto es apagarlos todos. */}
+          {usage && usage.total > 0 && (
+            <Card flush>
+              <CardHeader
+                title="En qué se fueron tus créditos"
+                subtitle={`Últimos ${usage.days} días.`}
+                icon="trendingUp"
+              />
+              <CardBody>
+                <div className="stack">
+                  <UsageBars
+                    title="Por agente"
+                    total={usage.total}
+                    items={usage.byAgent.map((a) => ({ label: a.name, credits: a.credits }))}
+                  />
+                  <UsageBars
+                    title="Por actividad"
+                    total={usage.total}
+                    items={usage.byOperation.map((o) => ({
+                      label: OPERATION_LABEL[o.operation] ?? o.operation,
+                      credits: o.credits,
+                    }))}
+                  />
+                </div>
+              </CardBody>
+            </Card>
+          )}
 
           {/* ── Recargas ───────────────────────────────────────────────── */}
           <Card flush>
@@ -353,6 +394,57 @@ export default function PlanesPage() {
           ¿Ya tenés cuenta? <Link href="/login">Iniciá sesión</Link>
         </p>
       )}
+    </div>
+  );
+}
+
+/** Nombres legibles de las operaciones del ledger. */
+const OPERATION_LABEL: Record<string, string> = {
+  llm_simple: "Respuestas del agente",
+  llm_complex: "Análisis largos",
+  test: "Pruebas del chat",
+  search_web: "Búsqueda de leads",
+  whatsapp_send: "Envíos por WhatsApp",
+  telegram_send: "Envíos por Telegram",
+  content_publish: "Publicaciones",
+  avatar_video: "Video con avatar",
+  generative_clip: "Clip generativo",
+  otros: "Otros",
+};
+
+/**
+ * Barras proporcionales. Se muestran todas las filas y no un top-N: con pocos
+ * agentes el "otros" agrupado esconde justo lo que se vino a mirar.
+ */
+function UsageBars({
+  title,
+  items,
+  total,
+}: {
+  title: string;
+  items: { label: string; credits: number }[];
+  total: number;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <div className="text-sm secondary strong" style={{ marginBottom: 8 }}>{title}</div>
+      <div className="stack" style={{ gap: "var(--sp-2)" }}>
+        {items.map((it) => {
+          const pct = total > 0 ? Math.round((it.credits / total) * 100) : 0;
+          return (
+            <div key={it.label}>
+              <div className="cluster-between text-sm" style={{ marginBottom: 3 }}>
+                <span className="truncate">{it.label}</span>
+                <span className="tnum muted">
+                  {it.credits.toLocaleString("es")} · {pct}%
+                </span>
+              </div>
+              <Progress value={pct} />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

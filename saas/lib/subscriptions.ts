@@ -246,7 +246,10 @@ export async function hasEnoughCredits(userId: string, cost: number): Promise<bo
 export async function deductCredits(
   userId: string,
   cost: number,
-  meta?: { agentId?: string; operation?: OperationType }
+  // `operation` es más amplio que OperationType a propósito: el ledger también
+  // etiqueta gastos que no tienen precio de lista, como los formatos de video,
+  // que se cotizan por duración y no salen de CREDIT_COSTS.
+  meta?: { agentId?: string; operation?: OperationType | string }
 ): Promise<{ success: boolean; remaining: number; error?: string }> {
   const { data, error } = await getAdmin().rpc("deduct_credits", {
     p_user_id: userId,
@@ -268,8 +271,44 @@ export async function deductCredits(
     };
   }
 
-  void meta; // la atribución por agente sale de agent_jobs (agent_id + tokens_used)
+  // Registrar en el ledger. Se hace acá y no en cada llamador porque éste es el
+  // único camino por el que se descuenta: cualquier vía nueva de consumo queda
+  // registrada sin que nadie tenga que acordarse.
+  //
+  // Fire-and-forget a propósito: el crédito YA se descontó de forma atómica, y
+  // hacer fallar la operación porque no se pudo escribir una fila de auditoría
+  // sería cobrarle al usuario y además negarle el servicio.
+  void recordLedgerEntry(userId, cost, meta).catch((e) =>
+    console.error("[credits] No se pudo registrar el consumo en el ledger:", e)
+  );
+
   return { success: true, remaining: row.remaining };
+}
+
+/** Fila del ledger. Resuelve el nombre del agente para que la línea siga
+ *  diciendo algo cuando el agente se borre. */
+async function recordLedgerEntry(
+  userId: string,
+  credits: number,
+  meta?: { agentId?: string; operation?: OperationType | string }
+): Promise<void> {
+  let agentName: string | null = null;
+  if (meta?.agentId) {
+    const { data } = await getAdmin()
+      .from("agents")
+      .select("name")
+      .eq("id", meta.agentId)
+      .maybeSingle();
+    agentName = (data?.name as string) ?? null;
+  }
+
+  await getAdmin().from("credit_ledger").insert({
+    user_id: userId,
+    agent_id: meta?.agentId ?? null,
+    agent_name: agentName,
+    operation: meta?.operation ?? null,
+    credits,
+  });
 }
 
 // ── Reset mensual ────────────────────────────────────────────
@@ -278,9 +317,9 @@ export async function deductCredits(
  * Cierra el mes: archiva el consumo en credit_history y pone el contador en 0.
  * Las recargas NO se borran — son compradas, no parte del cupo mensual.
  *
- * El breakdown por agente sale de agent_jobs, que ya guarda agent_id y
- * credit_cost: con un pool único, "¿quién se comió los tokens?" tiene que poder
- * responderse, y esa es la única fuente que lo sabe.
+ * El breakdown sale del ledger y no de `agent_jobs`: agent_jobs solo tiene los
+ * turnos del runtime, así que se comía el gasto de video, de envíos y de
+ * extracción de leads — justamente los más caros.
  */
 export async function resetMonthlyCredits(userId: string): Promise<void> {
   const sub = await getSubscription(userId);
@@ -293,17 +332,17 @@ export async function resetMonthlyCredits(userId: string): Promise<void> {
   const start = prev.toISOString();
   const end = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 
-  const { data: jobs } = await getAdmin()
-    .from("agent_jobs")
-    .select("agent_id, credit_cost")
+  const { data: entries } = await getAdmin()
+    .from("credit_ledger")
+    .select("agent_name, operation, credits")
     .eq("user_id", userId)
     .gte("created_at", start)
     .lt("created_at", end);
 
   const breakdown: Record<string, number> = {};
-  for (const j of jobs || []) {
-    const key = (j.agent_id as string) || "sin_agente";
-    breakdown[key] = (breakdown[key] || 0) + ((j.credit_cost as number) || 0);
+  for (const e of entries || []) {
+    const key = (e.agent_name as string) || (e.operation as string) || "sin_agente";
+    breakdown[key] = (breakdown[key] || 0) + ((e.credits as number) || 0);
   }
 
   await getAdmin().from("credit_history").upsert(

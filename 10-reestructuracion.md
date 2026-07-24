@@ -425,8 +425,11 @@ corregir eso o va a responder como si el prospecto ya hubiera comprado.
 - [x] ~~**Documentos del negocio vs. de la campaña**~~ — hecho. Un solo
       componente (`components/KnowledgeDocs.tsx`) con dos alcances: sin
       `agentId` gestiona los del negocio, con `agentId` los de la campaña.
-- [ ] **Panel de gasto por agente** (sugerencia S3). Los datos están en
-      `agent_jobs` (`agent_id` + `credit_cost`); falta la pantalla.
+- [x] ~~**Panel de gasto por agente**~~ (sugerencia S3) — hecho, pero NO desde
+      `agent_jobs` como decía este plan: ahí solo quedan los turnos del runtime,
+      así que se perdía el gasto de video, envíos y extracción de leads. Se
+      agregó `credit_ledger`, que escribe `deductCredits` — el único camino por
+      el que se descuenta.
 - [ ] **Precio definitivo del plan**: $199/200.000 créditos es placeholder.
 - [ ] **Publicación en redes** (tanda 2): las tablas ya están en el baseline.
 

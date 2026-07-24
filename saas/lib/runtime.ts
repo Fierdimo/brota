@@ -532,7 +532,10 @@ export async function runAgent(
         : CREDIT_COSTS.llm_complex;
 
     // 8. Deducir créditos (también en prueba)
-    const deduction = await deductCredits(userId, creditsUsed, { agentId });
+    const deduction = await deductCredits(userId, creditsUsed, {
+      agentId,
+      operation: isTest ? "test" : turnTokens <= 2000 ? "llm_simple" : "llm_complex",
+    });
     const creditsRemaining = deduction.remaining;
 
     // 9. Actualizar job con resultados

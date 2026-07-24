@@ -231,7 +231,7 @@ export async function POST(req: Request) {
     perLead <= 2000 ? CREDIT_COSTS.llm_simple : CREDIT_COSTS.llm_complex
   );
   const deduction = analyzed.length > 0
-    ? await deductCredits(user.id, creditsUsed, { operation: "search_web" })
+    ? await deductCredits(user.id, creditsUsed, { agentId: agent.id, operation: "search_web" })
     : { remaining: balance.remaining };
 
   const account = await getAccount(user.id);
