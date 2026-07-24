@@ -35,13 +35,52 @@ export function rawTextToOkf(
   };
 }
 
-export function okfToContext(doc: OkfDocument): string {
-  return doc.entries
-    .map(
-      (e) =>
-        `[${e.category || "general"}] ${e.title}\n${e.content}\n${e.tags?.length ? `Tags: ${e.tags.join(", ")}` : ""}`,
-    )
-    .join("\n\n---\n\n");
+/**
+ * Tope del conocimiento inyectado, en caracteres (~4 por token).
+ *
+ * El modelo más chico (moonshot-v1-8k) tiene 8k tokens de ventana, compartidos
+ * entre prompt, historial, conocimiento y respuesta. Sin tope, un negocio que
+ * sube muchos documentos hace que cada turno arrastre TODO — revienta la ventana
+ * y encarece cada mensaje. ~12.000 caracteres (~3.000 tokens) deja margen para
+ * lo demás.
+ *
+ * Esto es la red de seguridad, no la solución fina: como no hay embeddings, se
+ * trunca en orden de aparición, no por relevancia al mensaje. Cuando el volumen
+ * lo justifique, va retrieval vectorial (ver 9-plan-agentes.md).
+ */
+export const MAX_KNOWLEDGE_CHARS = 12_000;
+
+export function okfToContext(doc: OkfDocument, maxChars: number = MAX_KNOWLEDGE_CHARS): string {
+  const bloques = doc.entries.map(
+    (e) =>
+      `[${e.category || "general"}] ${e.title}\n${e.content}\n${e.tags?.length ? `Tags: ${e.tags.join(", ")}` : ""}`,
+  );
+
+  // Se agregan entradas COMPLETAS hasta llegar al tope: cortar una a la mitad
+  // dejaría al modelo con medio dato (medio precio, media política), peor que
+  // no tenerla. Si una sola entrada ya supera el tope, esa se recorta al final.
+  const sep = "\n\n---\n\n";
+  const elegidos: string[] = [];
+  let total = 0;
+  let truncado = false;
+
+  for (const b of bloques) {
+    const costo = b.length + (elegidos.length ? sep.length : 0);
+    if (total + costo > maxChars) {
+      truncado = true;
+      // La primera entrada entra recortada aunque exceda: algo de conocimiento
+      // es mejor que ninguno cuando hay un único documento gigante.
+      if (elegidos.length === 0) elegidos.push(b.slice(0, maxChars));
+      break;
+    }
+    elegidos.push(b);
+    total += costo;
+  }
+
+  const texto = elegidos.join(sep);
+  return truncado
+    ? `${texto}\n\n(Se muestra solo parte del material del negocio por su tamaño.)`
+    : texto;
 }
 
 export function mergeOkfDocuments(docs: OkfDocument[]): OkfDocument {

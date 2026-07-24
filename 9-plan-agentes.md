@@ -226,8 +226,22 @@ CREATE TABLE agent_jobs (
 ### Aislamiento de datos
 - Cada agente opera dentro del namespace del usuario
 - RLS en Supabase: `user_id = auth.uid()` en todas las tablas
-- Vector store: embeddings por `user_id` + `agent_id`
 - Nunca se mezclan datos entre usuarios
+
+### RAG: estado real (julio 2026)
+Hoy **no hay retrieval vectorial**. El conocimiento se inyecta como texto:
+`buildKnowledgeContext` fusiona los documentos del negocio + los de la campaña y
+los mete en el prompt, con un tope de tamaño (`MAX_KNOWLEDGE_CHARS`, ~12k
+caracteres) para que muchos documentos no revienten la ventana del modelo ni
+disparen el costo por turno. El truncado es por orden de aparición, no por
+relevancia.
+
+Embeddings + pgvector quedan **pendientes**, y bloqueados por una decisión: no
+hay proveedor de embeddings en el stack (Moonshot no los ofrece). Cuando un
+cliente real tenga tanto material que el tope se quede corto, se decide el
+proveedor (OpenAI `text-embedding-3-small` o `gte-small` en una Edge de
+Supabase) y recién ahí se arma el retrieval por similitud. Para negocios locales
+con un menú y una lista de precios, el tope alcanza.
 
 ### API keys del usuario
 - Tabla `user_integrations`:
