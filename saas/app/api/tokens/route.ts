@@ -4,7 +4,6 @@ import { getAccount } from "@/lib/account";
 import { getStripe } from "@/lib/stripe";
 import { getTokenPack, tokenPackPriceId, type TokenPackKey } from "@/lib/plans";
 import { getSubscription, isEffectivelyActive } from "@/lib/subscriptions";
-import { getAdmin } from "@/lib/admin";
 
 // Valid token pack keys
 const VALID_PACKS: TokenPackKey[] = ["tokens_10k", "tokens_50k", "tokens_100k"];
@@ -16,10 +15,12 @@ export async function POST(req: Request) {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const { pack: packKey, subscription_id } = await req.json() as {
-    pack?: string;
-    subscription_id?: string;
-  };
+  // Ya no se acepta `subscription_id` del cliente. Venía de cuando un usuario
+  // tenía varias suscripciones (una por tipo de agente) y había que elegir a
+  // cuál atar la recarga; hoy hay una sola, así que solo podía ser la propia.
+  // Peor: pasarlo salteaba el chequeo de que estuviera ACTIVA, con lo cual una
+  // cuenta cancelada podía seguir comprando créditos mandando su propio id.
+  const { pack: packKey } = await req.json() as { pack?: string };
 
   if (!packKey || !VALID_PACKS.includes(packKey as TokenPackKey)) {
     return NextResponse.json({ error: "Pack inválido" }, { status: 400 });
@@ -38,34 +39,17 @@ export async function POST(req: Request) {
     );
   }
 
-  // Find the subscription to link this purchase to
-  let targetSubId = subscription_id;
-  if (!targetSubId) {
-    // Hay una sola suscripción por usuario: la recarga se ata a ésa.
-    const sub = await getSubscription(user.id);
-    if (sub && isEffectivelyActive(sub)) {
-      targetSubId = sub.id;
-    }
-  }
-
-  if (!targetSubId) {
+  // La suscripción sale de la sesión y tiene que estar al día. Comprar créditos
+  // para una cuenta dada de baja no tiene a dónde ir: el saldo solo se puede
+  // gastar con la suscripción activa.
+  const sub = await getSubscription(user.id);
+  if (!sub || !isEffectivelyActive(sub)) {
     return NextResponse.json(
       { error: "Necesitás tener una suscripción activa para comprar créditos adicionales." },
       { status: 400 },
     );
   }
-
-  // Verify the subscription belongs to this user
-  const { data: sub } = await getAdmin()
-    .from("subscriptions")
-    .select("id, user_id")
-    .eq("id", targetSubId)
-    .eq("user_id", user.id)
-    .single();
-
-  if (!sub) {
-    return NextResponse.json({ error: "Suscripción no encontrada" }, { status: 404 });
-  }
+  const targetSubId = sub.id;
 
   const account = await getAccount(user.id);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || new URL(req.url).origin;
