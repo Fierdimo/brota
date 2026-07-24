@@ -5,6 +5,7 @@ import {
   Card, CardHeader, CardBody, Button, ButtonLink, Banner, PageHeader, PageSkeleton, Icon,
 } from "@/components/ui";
 import { KnowledgeDocs } from "@/components/KnowledgeDocs";
+import { SocialAccounts } from "@/components/SocialAccounts";
 
 /**
  * El negocio del usuario. Uno solo.
@@ -226,6 +227,19 @@ export default function NegocioPage() {
             icon="knowledge"
           />
           <CardBody><KnowledgeDocs /></CardBody>
+        </Card>
+      )}
+
+      {/* Las redes se conectan a nivel negocio, no por agente: la credencial es
+          una sola. Después cada agente de Contenido elige a cuál publica. */}
+      {!isNew && (
+        <Card flush>
+          <CardHeader
+            title="Redes conectadas"
+            subtitle="Dónde pueden publicar tus agentes de Contenido."
+            icon="send"
+          />
+          <CardBody><SocialAccounts /></CardBody>
         </Card>
       )}
 

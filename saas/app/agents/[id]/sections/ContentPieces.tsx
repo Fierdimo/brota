@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import type { AgentType, AgentPrompt, KnowledgeDoc, Conversation, TestUsage } from "../types";
 import { INPUT_STYLE } from "../types";
 import Icon from "@/components/ui/Icon";
+import Link from "next/link";
 
 type ContentPlatform = "linkedin" | "twitter" | "tiktok" | "instagram" | "facebook";
 type ContentOutputFormat =
@@ -55,7 +56,23 @@ type ContentOutput = {
   render_progress: number | null;
   video_error: string | null;
   status: ContentOutputStatus;
+  publish_status: PublishStatus | null;
+  publish_error: string | null;
+  published_external_id: string | null;
+  social_account_id: string | null;
   created_at: string;
+};
+
+type PublishStatus = "unpublished" | "queued" | "publishing" | "published" | "failed";
+
+type SocialAccount = { id: string; platform: string; display_name: string | null; status: string };
+
+const PUBLISH_LABEL: Record<PublishStatus, { text: string; color: string }> = {
+  unpublished: { text: "", color: "" },
+  queued: { text: "En cola para publicar…", color: "var(--info)" },
+  publishing: { text: "Publicando…", color: "var(--warn)" },
+  published: { text: "Publicado", color: "var(--success)" },
+  failed: { text: "Falló la publicación", color: "var(--danger)" },
 };
 
 const CONTENT_PLATFORM_FORMATS: Record<ContentPlatform, ContentOutputFormat[]> = {
@@ -89,10 +106,11 @@ const CONTENT_OUTPUT_STATUS_COLOR: Record<ContentOutputStatus, string> = {
 
 // ── Card de una salida individual (reusada en la lista anidada) ──
 
-export function OutputCard({ output, onUpdate, onDelete }: {
+export function OutputCard({ output, onUpdate, onDelete, onPublished }: {
   output: ContentOutput;
   onUpdate: (updates: Record<string, unknown>) => void;
   onDelete: () => void;
+  onPublished?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState(output.body);
@@ -148,6 +166,15 @@ export function OutputCard({ output, onUpdate, onDelete }: {
             Puede tardar unos minutos. Esta lista se actualiza sola.
           </p>
           <style>{`@keyframes hf-pulse { 0%,100% { opacity: 0.3 } 50% { opacity: 0.6 } }`}</style>
+        </div>
+      )}
+
+      {output.publish_status && output.publish_status !== "unpublished" && (
+        <div style={{ fontSize: 12, marginBottom: 6, color: PUBLISH_LABEL[output.publish_status].color }}>
+          {PUBLISH_LABEL[output.publish_status].text}
+          {output.publish_status === "failed" && output.publish_error && (
+            <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>{output.publish_error}</div>
+          )}
         </div>
       )}
 
@@ -235,6 +262,11 @@ export function OutputCard({ output, onUpdate, onDelete }: {
           >
             Editar
           </button>
+          {/* Publicar de verdad y "marcar publicado" son cosas distintas: lo
+              segundo es para quien publicó a mano y solo quiere registrarlo. */}
+          {output.status === "draft" && output.publish_status !== "published" && (
+            <PublishButton output={output} onQueued={onPublished} />
+          )}
           {output.status === "draft" && (
             <button
               className="btn btn-ghost"
@@ -254,6 +286,104 @@ export function OutputCard({ output, onUpdate, onDelete }: {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Publica la pieza en una cuenta conectada.
+ *
+ * Pide a cuál antes de publicar en vez de adivinar por `output.platform`: la
+ * plataforma dice "instagram", pero el negocio puede tener dos cuentas de
+ * Instagram conectadas y publicar en la equivocada no se deshace.
+ *
+ * Si hay una sola cuenta compatible, la usa sin preguntar — elegir entre una
+ * opción no es una decisión.
+ */
+function PublishButton({ output, onQueued }: { output: ContentOutput; onQueued?: () => void }) {
+  const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
+  const [abierto, setAbierto] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function cargar() {
+    const res = await fetch("/api/social/accounts");
+    const data = await res.json();
+    const compatibles = (data.accounts || []).filter(
+      (a: SocialAccount) => a.platform === output.platform && a.status === "connected"
+    );
+    setAccounts(compatibles);
+    return compatibles as SocialAccount[];
+  }
+
+  async function publicar(accountId: string) {
+    setBusy(true);
+    setError("");
+    const res = await fetch("/api/social/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ output_id: output.id, social_account_id: accountId }),
+    });
+    const data = await res.json();
+    if (!res.ok) setError(data.error || "Error");
+    else { setAbierto(false); onQueued?.(); }
+    setBusy(false);
+  }
+
+  async function onClick() {
+    const compatibles = accounts ?? (await cargar());
+    if (compatibles.length === 1) return publicar(compatibles[0].id);
+    setAbierto(true);
+  }
+
+  return (
+    <span style={{ position: "relative" }}>
+      <button
+        className="btn btn-ghost"
+        style={{ fontSize: 11, padding: "4px 10px" }}
+        onClick={onClick}
+        disabled={busy}
+      >
+        {busy ? "Publicando…" : "Publicar"}
+      </button>
+
+      {abierto && accounts && (
+        <div style={{
+          position: "absolute", top: "100%", left: 0, zIndex: 10, marginTop: 4,
+          background: "var(--card)", border: "1px solid var(--line)", borderRadius: 6,
+          padding: 8, minWidth: 220, boxShadow: "var(--shadow-md, 0 4px 16px rgba(0,0,0,.12))",
+        }}>
+          {accounts.length === 0 ? (
+            <div className="text-xs muted">
+              No tenés ninguna cuenta de {output.platform} conectada.{" "}
+              <Link href="/negocio">Conectala acá</Link>.
+            </div>
+          ) : (
+            <>
+              <div className="text-xs muted" style={{ marginBottom: 6 }}>¿En cuál publicamos?</div>
+              {accounts.map((a) => (
+                <button
+                  key={a.id}
+                  className="btn btn-ghost"
+                  style={{ fontSize: 12, padding: "4px 8px", width: "100%", justifyContent: "flex-start" }}
+                  onClick={() => publicar(a.id)}
+                  disabled={busy}
+                >
+                  {a.display_name || a.id.slice(0, 8)}
+                </button>
+              ))}
+            </>
+          )}
+          {error && <div className="text-xs" style={{ color: "var(--danger)", marginTop: 6 }}>{error}</div>}
+          <button
+            className="btn btn-ghost"
+            style={{ fontSize: 11, padding: "2px 8px", marginTop: 4 }}
+            onClick={() => setAbierto(false)}
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+    </span>
   );
 }
 
@@ -795,8 +925,17 @@ export function ContentPiecesTab({ agentId, platforms }: { agentId: string; plat
 
   // Mientras haya alguna salida generando un video, refrescar solo esos drafts.
   useEffect(() => {
+    // También mientras algo se publica: Instagram procesa el video de su lado,
+    // así que el estado cambia solo y sin esto habría que recargar a mano.
     const generatingDraftIds = Object.entries(outputsByDraft)
-      .filter(([, outs]) => outs.some((o) => o.status === "generating"))
+      .filter(([, outs]) =>
+        outs.some(
+          (o) =>
+            o.status === "generating" ||
+            o.publish_status === "queued" ||
+            o.publish_status === "publishing"
+        )
+      )
       .map(([draftId]) => draftId);
     if (generatingDraftIds.length === 0) return;
     const t = setTimeout(() => generatingDraftIds.forEach(loadOutputsFor), 5000);
@@ -938,6 +1077,7 @@ export function ContentPiecesTab({ agentId, platforms }: { agentId: string; plat
                           output={output}
                           onUpdate={(updates) => updateOutput(draft.id, output.id, updates)}
                           onDelete={() => deleteOutput(draft.id, output.id)}
+                          onPublished={() => loadOutputsFor(draft.id)}
                         />
                       ))
                     )}
