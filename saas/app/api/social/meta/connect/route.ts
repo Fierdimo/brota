@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { contentEnabled, CONTENT_DISABLED_MESSAGE } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 import { authUrl, metaConfigured } from "@/lib/social/meta-oauth";
 
@@ -10,6 +11,9 @@ import { authUrl, metaConfigured } from "@/lib/social/meta-oauth";
  * redirect a mano.
  */
 export async function GET(req: Request) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.redirect(new URL("/login", req.url));

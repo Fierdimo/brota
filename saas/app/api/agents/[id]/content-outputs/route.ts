@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { contentEnabled, CONTENT_DISABLED_MESSAGE } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 import { getAgent } from "@/lib/agents";
 import { ALL_PLATFORMS, isPlatform, isContentFormat, isFormatValidForPlatform, type ContentFormat } from "@/lib/content-format";
@@ -18,6 +19,9 @@ type Params = { params: Promise<{ id: string }> };
 // GET: listar salidas de este agente
 // query: ?draft_id=  ?status=draft|generating|published|failed  ?platform=  ?limit=50
 export async function GET(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -48,6 +52,9 @@ export async function GET(req: Request, { params }: Params) {
 // nada, para que la UI lo muestre antes de que el usuario confirme (solo aplica a
 // avatar_video/generative_clip — post/video_script no tienen costo de proveedor externo).
 export async function POST(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -144,6 +151,9 @@ export async function POST(req: Request, { params }: Params) {
 // PUT: editar texto y/o cambiar estado
 // body: { output_id, body?, caption?, hashtags?, scheduled_for?, status? }
 export async function PUT(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -170,6 +180,9 @@ export async function PUT(req: Request, { params }: Params) {
 // DELETE: eliminar una salida
 // body: { output_id }
 export async function DELETE(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });

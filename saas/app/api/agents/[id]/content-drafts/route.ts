@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { contentEnabled, CONTENT_DISABLED_MESSAGE } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 import { getAgent } from "@/lib/agents";
 import {
@@ -14,6 +15,9 @@ type Params = { params: Promise<{ id: string }> };
 // GET: listar libretos de este agente
 // query: ?status=draft|approved  ?limit=50
 export async function GET(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -35,6 +39,9 @@ export async function GET(req: Request, { params }: Params) {
 // Sin dry-run: es una sola llamada LLM sin proveedor externo, el costo ya lo cobra
 // runAgent internamente — nada que estimar antes como con el video.
 export async function POST(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -74,6 +81,9 @@ export async function POST(req: Request, { params }: Params) {
 // PUT: editar el libreto y/o aprobarlo
 // body: { draft_id, key_message?, talking_points?, hashtags?, cta?, status? }
 export async function PUT(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
@@ -100,6 +110,9 @@ export async function PUT(req: Request, { params }: Params) {
 // DELETE: eliminar un libreto (cascada a sus salidas)
 // body: { draft_id }
 export async function DELETE(req: Request, { params }: Params) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });

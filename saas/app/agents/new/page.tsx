@@ -49,15 +49,21 @@ export default function NewAgentPage() {
   const [error, setError] = useState("");
   // Una sola suscripción habilita los tres tipos: ya no hay acceso por tipo.
   const [hasSub, setHasSub] = useState(false);
+  const [tiposDisponibles, setTiposDisponibles] = useState<AgentType[]>([...AGENT_TYPES]);
   const [loadingSubs, setLoadingSubs] = useState(true);
 
   useEffect(() => {
     fetch("/api/subscriptions")
       .then((r) => r.json())
-      .then((data) => {
-        setHasSub(!!data.active);
-        setLoadingSubs(false);
-      });
+      .then((data) => setHasSub(!!data.active))
+      .finally(() => setLoadingSubs(false));
+
+    // Qué tipos se pueden crear lo decide el server: el flag de Contenido vive
+    // ahí, y duplicarlo en el cliente lo dejaría desincronizado.
+    fetch("/api/agents")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.selectableTypes) setTiposDisponibles(d.selectableTypes); })
+      .catch(() => {});
   }, []);
 
   async function handleCreate() {
@@ -128,7 +134,7 @@ export default function NewAgentPage() {
           <h2>¿Qué tipo de agente necesitás?</h2>
 
           <div className="stack">
-            {AGENT_TYPES.map((type) => {
+            {tiposDisponibles.map((type) => {
               const meta = agentMeta(type);
               const isSelected = selectedType === type;
               const hasAccess = hasSub;

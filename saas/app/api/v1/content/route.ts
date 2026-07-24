@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { contentEnabled, CONTENT_DISABLED_MESSAGE } from "@/lib/features";
 import { authenticate } from "@/lib/api-keys";
 import { generateDraft, getContentDraftsByAgent, type ContentDraftStatus } from "@/lib/content-drafts";
 import { getContentOutputsByAgent, type ContentOutputStatus } from "@/lib/content-outputs";
@@ -23,6 +24,9 @@ function notContent() {
 // POST: generar un libreto a partir de un objetivo.
 // body: { objective }
 export async function POST(req: Request) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   try {
     const result = await authenticate(req, "generate_content");
     if ("error" in result) {
@@ -65,6 +69,9 @@ export async function POST(req: Request) {
 // GET: listar libretos y, opcionalmente, las piezas generadas.
 // query: ?status=draft|approved  ?limit=50  ?include=outputs  ?draft_id=<uuid>
 export async function GET(req: Request) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   try {
     const result = await authenticate(req, "read_content");
     if ("error" in result) {

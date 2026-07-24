@@ -41,10 +41,17 @@ export default function NegocioPage() {
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   /** Recién guardado y ANTES no había negocio: es quien acaba de terminar el onboarding. */
   const [justSaved, setJustSaved] = useState(false);
+  /** Sin agente de Contenido no hay dónde publicar: la sección de redes sobra. */
+  const [contentOn, setContentOn] = useState(false);
 
   useEffect(() => { load(); }, []);
 
   async function load() {
+    fetch("/api/agents")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d && typeof d.contentEnabled === "boolean") setContentOn(d.contentEnabled); })
+      .catch(() => {});
+
     try {
       const res = await fetch("/api/business");
       const data = await res.json();
@@ -232,7 +239,7 @@ export default function NegocioPage() {
 
       {/* Las redes se conectan a nivel negocio, no por agente: la credencial es
           una sola. Después cada agente de Contenido elige a cuál publica. */}
-      {!isNew && (
+      {!isNew && contentOn && (
         <Card flush>
           <CardHeader
             title="Redes conectadas"

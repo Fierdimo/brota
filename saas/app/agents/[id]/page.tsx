@@ -54,6 +54,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   const [name, setName] = useState("");
   const [brief, setBrief] = useState("");
   const [businessTone, setBusinessTone] = useState("profesional");
+  const [contentOn, setContentOn] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
@@ -77,6 +78,11 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
       setBrief(data.agent.brief || "");
 
       // Para poder decir de qué tono hereda el agente cuando no define el suyo.
+      fetch("/api/agents")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d && typeof d.contentEnabled === "boolean") setContentOn(d.contentEnabled); })
+        .catch(() => {});
+
       fetch("/api/business")
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (d?.business?.tone) setBusinessTone(d.business.tone); })
@@ -174,7 +180,12 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
   // Agentes cuyo valor es un entregable concreto: el flujo va primero y la
   // configuración pasa a un panel. Hoy solo Contenido; Soporte no entra porque
   // ahí configurar y atender conversaciones sí son tareas distintas.
-  const workflowFirst = showContent;
+  // Un agente de Contenido creado antes de apagar el flag sigue existiendo. No
+  // se le muestra el flujo de generación —sus APIs devuelven 403— sino el aviso
+  // de que la función está desactivada. Mostrar botones que fallan es peor que
+  // no mostrarlos.
+  const contentBloqueado = showContent && !contentOn;
+  const workflowFirst = showContent && contentOn;
 
   // El wizard usa la config GUARDADA: `generateDraft` la lee de la base, así que
   // ofrecer plataformas recién tipeadas y todavía sin guardar generaría el
@@ -288,7 +299,12 @@ export default function AgentDetailPage({ params }: { params: Promise<{ id: stri
           repartida en tabs al mismo nivel, lo que se hace todos los días
           quedaba escondido detrás de lo que se configura una vez — y el wizard
           dependía de plataformas elegidas en otra pantalla, sin decirlo. */}
-      {workflowFirst ? (
+      {contentBloqueado ? (
+        <Banner tone="info" title="El agente de Contenido está desactivado">
+          Esta versión se enfoca en LeadGen y Soporte. El agente y sus piezas siguen
+          guardados: cuando Contenido vuelva, van a estar donde los dejaste.
+        </Banner>
+      ) : workflowFirst ? (
         <div className="stack-lg">
           <ConfigStrip config={agent.config ?? {}} dirty={configDirty} onEdit={() => setSettingsOpen(true)} />
           <ContentPiecesTab agentId={id} platforms={savedPlatforms} />

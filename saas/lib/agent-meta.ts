@@ -70,6 +70,17 @@ export function isAgentType(x: unknown): x is AgentType {
   return typeof x === "string" && (AGENT_TYPES as string[]).includes(x);
 }
 
+/**
+ * Tipos que se pueden crear ahora mismo.
+ *
+ * `content` sale de la lista mientras el flag esté apagado. El tipo sigue
+ * existiendo —los agentes ya creados no se rompen y los `Record<AgentType, …>`
+ * siguen completos— pero no se ofrece.
+ */
+export function selectableAgentTypes(contentOn: boolean): AgentType[] {
+  return AGENT_TYPES.filter((t) => t !== "content" || contentOn);
+}
+
 /* ── Capacidades por tipo de agente ──────────────────────────────────────── */
 
 /**

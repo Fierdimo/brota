@@ -3,6 +3,7 @@ import { claimTurnJob, markDone, markFailed, reapStaleJobs } from "@/lib/queue/t
 import { processTurnJob } from "@/lib/queue/processTurn";
 import { pollVideoGenerations, pollImageGenerations } from "@/lib/content-outputs";
 import { pollPublishQueue } from "@/lib/social/publish";
+import { contentEnabled } from "@/lib/features";
 
 // Proceso persistente, SEPARADO del server web (`next start`) y pensado para correr en su
 // propia instancia/VPS. Reemplaza el procesamiento síncrono de runAgent dentro del request
@@ -67,19 +68,27 @@ async function main(): Promise<void> {
     reapStaleJobs().catch((err) => console.error("[worker] Error en reaper:", err));
   }, REAP_INTERVAL_MS);
 
-  const videoPoll = setInterval(() => {
-    pollVideoGenerations().catch((err) => console.error("[worker] Error en poll de video:", err));
-  }, VIDEO_POLL_INTERVAL_MS);
+  // Los tres loops de contenido no arrancan si el agente está desactivado: sin
+  // esto el worker seguiría despertando cada pocos segundos a consultar tablas
+  // que nadie escribe, y Playwright levantaría un navegador para nada.
+  const contentOn = contentEnabled();
+  if (!contentOn) {
+    console.log("[worker] Agente de Contenido desactivado: no se levantan los polls de video, imagen ni publicación.");
+  }
 
-  const imagePoll = setInterval(() => {
+  const videoPoll = contentOn ? setInterval(() => {
+    pollVideoGenerations().catch((err) => console.error("[worker] Error en poll de video:", err));
+  }, VIDEO_POLL_INTERVAL_MS) : null;
+
+  const imagePoll = contentOn ? setInterval(() => {
     pollImageGenerations().catch((err) => console.error("[worker] Error en poll de imagen:", err));
-  }, IMAGE_POLL_INTERVAL_MS);
+  }, IMAGE_POLL_INTERVAL_MS) : null;
 
   // Publicar un reel puede tardar minutos (Instagram procesa el video de su
   // lado), así que va en su propio intervalo y no atrás del de video.
-  const publishPoll = setInterval(() => {
+  const publishPoll = contentOn ? setInterval(() => {
     pollPublishQueue().catch((err) => console.error("[worker] Error en poll de publicación:", err));
-  }, PUBLISH_POLL_INTERVAL_MS);
+  }, PUBLISH_POLL_INTERVAL_MS) : null;
 
   const slots = Array.from({ length: CONCURRENCY }, (_, i) => runSlot(i));
 
@@ -88,9 +97,9 @@ async function main(): Promise<void> {
     console.log(`[worker] ${signal} recibido: dejo de reclamar jobs nuevos, espero los en curso...`);
     shuttingDown = true;
     clearInterval(reaper);
-    clearInterval(videoPoll);
-    clearInterval(imagePoll);
-    clearInterval(publishPoll);
+    if (videoPoll) clearInterval(videoPoll);
+    if (imagePoll) clearInterval(imagePoll);
+    if (publishPoll) clearInterval(publishPoll);
   };
 
   process.on("SIGTERM", () => shutdown("SIGTERM"));

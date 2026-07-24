@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { contentEnabled, CONTENT_DISABLED_MESSAGE } from "@/lib/features";
 import { createClient } from "@/lib/supabase/server";
 import { getAdmin } from "@/lib/admin";
 import { PUBLISHABLE_PLATFORMS } from "@/lib/social";
@@ -10,6 +11,9 @@ import { PUBLISHABLE_PLATFORMS } from "@/lib/social";
  * del cliente y la UI no necesita verlos para nada.
  */
 export async function GET() {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });

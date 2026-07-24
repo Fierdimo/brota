@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { contentEnabled, CONTENT_DISABLED_MESSAGE } from "@/lib/features";
 import { getAdmin } from "@/lib/admin";
 import { encrypt } from "@/lib/crypto";
 import { exchangeCode, descubrirCuentas, verifyState } from "@/lib/social/meta-oauth";
@@ -12,6 +13,9 @@ import { exchangeCode, descubrirCuentas, verifyState } from "@/lib/social/meta-o
  * pedirle dos veces lo mismo. Después elige a cuál publica, por pieza.
  */
 export async function GET(req: Request) {
+  if (!contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
+  }
   const { searchParams } = new URL(req.url);
   const volver = (motivo: string) =>
     NextResponse.redirect(new URL(`/negocio?social=${motivo}`, req.url));

@@ -8,7 +8,8 @@ import {
 } from "@/lib/agents";
 import { getAccount } from "@/lib/account";
 import { getUncustomizedAgentIds } from "@/lib/prompts";
-import { isAgentType } from "@/lib/agent-meta";
+import { isAgentType, selectableAgentTypes } from "@/lib/agent-meta";
+import { contentEnabled, CONTENT_DISABLED_MESSAGE } from "@/lib/features";
 import { hasActiveSubscription } from "@/lib/subscriptions";
 
 export async function GET() {
@@ -24,10 +25,14 @@ export async function GET() {
   ]);
 
   const uncustomized = await getUncustomizedAgentIds(agents);
+  const contentOn = contentEnabled();
 
   return NextResponse.json({
     agents: agents.map((a) => ({ ...a, prompt_customized: !uncustomized.has(a.id) })),
     stats,
+    // La UI necesita saber qué tipos ofrecer y cuáles marcar como desactivados.
+    selectableTypes: selectableAgentTypes(contentOn),
+    contentEnabled: contentOn,
   });
 }
 
@@ -50,9 +55,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "type y name son requeridos" }, { status: 400 });
   }
 
-  // Los tres tipos existentes se pueden crear: ya no hay tipos "Próximamente".
   if (!isAgentType(type)) {
     return NextResponse.json({ error: "Tipo de agente inválido" }, { status: 400 });
+  }
+  if (type === "content" && !contentEnabled()) {
+    return NextResponse.json({ error: CONTENT_DISABLED_MESSAGE }, { status: 403 });
   }
 
   // ── Único gate: la suscripción ─────────────────────────────────
